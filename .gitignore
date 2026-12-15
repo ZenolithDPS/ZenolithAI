@@ -1,0 +1,84 @@
+# Virtualenvs / Python caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.egg-info/
+.eggs/
+dist/
+build/
+
+# Frontend generated
+frontend/node_modules/
+frontend/dist/
+
+# Tauri / Rust build artifacts
+src-tauri/target/
+src-tauri/gen/
+src-tauri/smoke-*.json
+src-tauri/smoke-*.err.txt
+src-tauri/disk-pre-build.txt
+desktop/node_modules/
+
+# Runtime data / databases
+backend/data/
+*.db
+*.sqlite
+*.sqlite3
+
+# Secrets / tokens / env
+.env
+.env.*
+!.env.example
+*.token
+api.token
+**/api.token
+*.pem
+*.key
+credentials.json
+secrets/
+
+# Model weights / checkpoints (never commit)
+*.gguf
+*.safetensors
+*.bin
+*.pt
+*.pth
+*.onnx
+checkpoints/
+**/checkpoints/
+unsloth_compiled_cache/
+
+# Backups that may hold private material
+backups/
+*.bak
+
+# OS / editor noise
+Thumbs.db
+Desktop.ini
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Optimizer quarantine (ZP-21) — never commit quarantined material
+.optimizer-quarantine/
+
+# Logs / temp / media dumps
+*.log
+*.tmp
+*.temp
+*.wav
+*.mp3
+*.flac
+tmp/
+temp/

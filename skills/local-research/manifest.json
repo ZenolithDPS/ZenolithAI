@@ -1,0 +1,11 @@
+{
+  "name": "local-research",
+  "version": "1.0.0",
+  "author": "ZenolithAI",
+  "role": "research",
+  "tools": ["read-knowledge", "draft"],
+  "files": ["knowledge"],
+  "network": false,
+  "resource_limits": {"time_seconds": 60, "ram_mb": 512, "cpu_percent": 25, "gpu": false},
+  "approval": "none"
+}

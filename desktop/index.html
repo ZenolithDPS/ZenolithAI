@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ZenolithAI</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div id="recovery" class="recovery" hidden>
+      <div class="recovery-card">
+        <p class="mark">ZenolithAI</p>
+        <h1>Local recovery</h1>
+        <p class="sub">A required local service is down. This is ZenolithAI’s recovery screen — not the raw WebView2 error page.</p>
+        <p id="recovery-failed" class="error"></p>
+        <ul id="recovery-status" class="recovery-list"></ul>
+        <p class="fine">Logs: <code id="recovery-logs">desktop-runtime/</code></p>
+        <div class="row">
+          <button type="button" id="recovery-restart">Restart local API</button>
+          <button type="button" id="recovery-recheck" class="ghost">Recheck</button>
+        </div>
+        <p id="recovery-note" class="fine"></p>
+      </div>
+    </div>
+    <div class="app">
+      <aside class="rail">
+        <p class="mark">ZenolithAI</p>
+        <p class="tagline">Local companion body</p>
+        <nav>
+          <button type="button" class="nav active" data-panel="chat">Chat</button>
+          <button type="button" class="nav" data-panel="system">System</button>
+          <button type="button" class="nav" data-panel="settings">Settings</button>
+        </nav>
+        <p id="rail-status" class="rail-status">Connecting…</p>
+        <p class="fine">localhost API only · secrets never shown</p>
+      </aside>
+
+      <main>
+        <section id="panel-chat" class="panel active">
+          <header class="panel-head">
+            <div>
+              <h1>Local full-system chat</h1>
+              <p class="sub">Tauri → local API → pattern decision → Ollama <code>zenolith:latest</code> → claim validation</p>
+            </div>
+            <div class="row">
+              <button type="button" id="refresh">Refresh</button>
+              <button type="button" id="clear" class="ghost">Clear chat</button>
+            </div>
+          </header>
+          <p id="error" class="error" hidden></p>
+          <div id="approvals" class="approvals" hidden></div>
+          <div id="transcript" class="transcript">
+            <p class="empty">Ask anything. Replies are authored on this PC through ZenolithAI’s local path.</p>
+          </div>
+          <form id="form" class="composer">
+            <textarea id="draft" rows="3" placeholder="Hello, how you process messages, remember that…, or a refusal check"></textarea>
+            <div class="row">
+              <button type="submit">Send</button>
+              <button type="button" id="ptt" class="ghost" title="Queues local listen; does not open the mic in Tauri">Push to talk</button>
+              <span id="decision" class="chip"></span>
+            </div>
+            <p id="ptt-note" class="fine">Push-to-talk queues the local voice API. Capture needs the Python tray worker; Tauri does not open the microphone.</p>
+          </form>
+        </section>
+
+        <section id="panel-system" class="panel">
+          <header class="panel-head">
+            <div>
+              <h1>Local services</h1>
+              <p class="sub">Nervous system surfaces from the localhost API — with claim labels</p>
+            </div>
+            <button type="button" id="refresh-system">Refresh system</button>
+          </header>
+          <div id="system-grid" class="grid"></div>
+          <div id="legend" class="legend"></div>
+        </section>
+
+        <section id="panel-settings" class="panel">
+          <header class="panel-head">
+            <div>
+              <h1>Settings &amp; gates</h1>
+              <p class="sub">What is measured vs planned vs gated — no secret values</p>
+            </div>
+          </header>
+          <div id="settings-body" class="settings"></div>
+        </section>
+      </main>
+    </div>
+    <script src="main.js"></script>
+  </body>
+</html>

@@ -1,0 +1,11 @@
+{
+  "name": "local-chat",
+  "version": "1.1.0",
+  "author": "ZenolithAI",
+  "role": "chat",
+  "tools": ["read-knowledge", "draft"],
+  "files": ["knowledge", "memory/working", "drafts"],
+  "network": false,
+  "resource_limits": {"time_seconds": 60, "ram_mb": 512, "cpu_percent": 25, "gpu": false},
+  "approval": "none"
+}
