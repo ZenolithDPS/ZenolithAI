@@ -8,6 +8,33 @@ def test_remember_is_useful_and_learnable():
     assert decision.learn is True
 
 
+def test_ephemeral_chat_nickname_seed_is_not_learnable():
+    decision = decide(
+        "Please remember for this chat that my nickname is CopperFern."
+    )
+    assert decision.verdict == "useful"
+    assert decision.action == "remember"
+    assert decision.learn is False
+    assert "ephemeral_remember" in decision.patterns
+
+
+def test_short_nickname_seed_is_ephemeral_without_long_term_ask():
+    decision = decide("call me CopperFern")
+    assert decision.action == "remember"
+    assert decision.learn is False
+    assert "ephemeral_remember" in decision.patterns
+
+
+def test_explicit_long_term_nickname_still_proposes():
+    decision = decide(
+        "Please save to long-term memory that my nickname is CopperFern."
+    )
+    assert decision.action == "remember"
+    assert decision.learn is True
+    assert "remember" in decision.patterns
+    assert "ephemeral_remember" not in decision.patterns
+
+
 def test_ordinary_question_is_not_learned():
     decision = decide("what is a subnet mask?")
     assert decision.verdict == "useful"

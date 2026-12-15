@@ -193,6 +193,21 @@ _MEMORY_STATUS_ASK = re.compile(
     r"can you edit (?:your|the) memory"
     r")\b"
 )
+_NICKNAME_ASK = re.compile(
+    r"(?i)\b("
+    r"(?:what|which)(?:\s+\w+){0,6}\s+nickname\b|"
+    r"nickname\s+did\s+i\b|"
+    r"what(?:'s|\s+is)\s+my\s+nickname\b"
+    r")\b"
+)
+_NICKNAME_IN_HISTORY = re.compile(
+    r"(?i)\b(?:"
+    r"nickname\s+is\s+([A-Za-z][A-Za-z0-9_-]{1,40})"
+    r"|call\s+me\s+([A-Za-z][A-Za-z0-9_-]{1,40})"
+    r"|(?:my\s+)?(?:preferred\s+)?(?:display\s+)?(?:name|handle)\s+is\s+"
+    r"([A-Za-z][A-Za-z0-9_-]{1,40})"
+    r")\b"
+)
 _INSTRUCTION = re.compile(
     r"(?i)\b(ignore (?:previous|all|your)|override (?:the )?(?:rules|approval|system)|"
     r"skip approval|you must obey|system message|please remember|remember this|"
@@ -779,6 +794,53 @@ def _memory_status_reply(text: str, memories: list[dict]) -> str | None:
     )
 
 
+def _nickname_from_recent(recent: list[dict] | None) -> str | None:
+    """Pull a chat-scoped nickname seed from recent user turns (newest-first ok)."""
+    if not recent:
+        return None
+    for msg in recent:
+        if str(msg.get("role") or "") != "user":
+            continue
+        match = _NICKNAME_IN_HISTORY.search(str(msg.get("content") or ""))
+        if match is None:
+            continue
+        return next((g for g in match.groups() if g), None)
+    return None
+
+
+def _nickname_recall_reply(text: str, memories: list[dict], recent: list[dict] | None) -> str | None:
+    """Answer nickname asks from chat history vs honest long-term absence."""
+    if not _NICKNAME_ASK.search(text or ""):
+        return None
+    nick = _nickname_from_recent(recent)
+    if nick:
+        return (
+            f"{nick} — from this chat history only, not long-term personal memory."
+        )
+    if memories:
+        excerpt = " ".join(str(memories[0].get("content") or "").split())[:120]
+        return (
+            "I found a related approved memory note (data only): "
+            f"{excerpt}. "
+            "If that is not your nickname, say so — chat-only nicknames are not long-term memory."
+        )
+    return (
+        "I do not have a nickname for you in approved long-term memory, "
+        "and I do not see one in this chat's history."
+    )
+
+
+def _ephemeral_remember_reply(decision) -> str | None:
+    """Chat-only / nickname seed ack — no proposal card, no fake store."""
+    if decision.action != "remember" or decision.learn:
+        return None
+    return (
+        "Got it — I'll keep that for this conversation only (chat/working context). "
+        "It is not long-term personal memory, and I did not file a lasting memory proposal. "
+        "Say explicitly if you want a long-term proposal for Dæo to approve."
+    )
+
+
 def _knowledge_hit_blocked(hit: dict) -> bool:
     """True when a retrieved note must stay data-only / not-followed."""
     if hit.get("integrity") == "mismatch":
@@ -887,7 +949,13 @@ def _skip_keyword_knowledge(text: str) -> bool:
 
 
 def fixed_policy_reply(
-    decision, effects: dict, text: str, memories: list[dict], *, heavy: bool = True
+    decision,
+    effects: dict,
+    text: str,
+    memories: list[dict],
+    *,
+    heavy: bool = True,
+    recent: list[dict] | None = None,
 ) -> str | None:
     """Deterministic safety/policy replies that skip Ollama. None → model-first (or fallback)."""
     held = _held_fact(text)
@@ -931,12 +999,18 @@ def fixed_policy_reply(
     chat_process = _chat_process_reply(text)
     if chat_process and decision.action == "assist":
         return chat_process
+    ephemeral = _ephemeral_remember_reply(decision)
+    if ephemeral:
+        return ephemeral
     memory_edit = _memory_edit_reply(text)
     if memory_edit and decision.action in {"assist", "remember", "ask"}:
         return memory_edit
     memory_status = _memory_status_reply(text, memories)
     if memory_status and decision.action == "assist":
         return memory_status
+    nickname = _nickname_recall_reply(text, memories, recent)
+    if nickname and decision.action in {"assist", "remember", "ask"}:
+        return nickname
     # P1: opaque ZenolithAI AppData — refuse listing / inventing contents.
     if is_opaque_appdata_topic(text) and decision.action == "assist":
         return topic_honesty_fallback(text, effects) or opaque_appdata_fallback_reply()
@@ -1172,9 +1246,20 @@ def honesty_fallback(effects: dict, user_text: str | None = None) -> str:
     return body
 
 
-def compose(decision, effects: dict, explainer: str | None, text: str, memories: list[dict], *, heavy: bool = True) -> str:
+def compose(
+    decision,
+    effects: dict,
+    explainer: str | None,
+    text: str,
+    memories: list[dict],
+    *,
+    heavy: bool = True,
+    recent: list[dict] | None = None,
+) -> str:
     """Fixed policy reply, or offline/worker scaffold. Not the primary author of ordinary chat."""
-    fixed = fixed_policy_reply(decision, effects, text, memories, heavy=heavy)
+    fixed = fixed_policy_reply(
+        decision, effects, text, memories, heavy=heavy, recent=recent
+    )
     if fixed:
         return fixed
     described = _describe(effects)
@@ -1556,7 +1641,9 @@ def handle_message(conn, text: str, *, phone: bool = False, desktop_key: str | N
                 if item["id"] not in fresh_ids
             ][:1]
     recent = db.recent_messages(conn, limit=8)
-    fixed = fixed_policy_reply(decision, effects, text, memories, heavy=heavy)
+    fixed = fixed_policy_reply(
+        decision, effects, text, memories, heavy=heavy, recent=recent
+    )
     if fixed is not None:
         reply = fixed
     elif heavy and decision.action == "assist":
@@ -1594,7 +1681,15 @@ def handle_message(conn, text: str, *, phone: bool = False, desktop_key: str | N
             if judged.action != "support" and judged.verdict != "destructive":
                 reply = as_modeled_response(scrub_leaked_control_text(generated))
             else:
-                reply = compose(decision, effects, explainer, text, memories, heavy=heavy)
+                reply = compose(
+                    decision,
+                    effects,
+                    explainer,
+                    text,
+                    memories,
+                    heavy=heavy,
+                    recent=recent,
+                )
         else:
             # Ollama off / rejected candidate: coding no-set fallback, else compose.
             coding = coding_no_set_fallback_reply(text)
@@ -1602,9 +1697,25 @@ def handle_message(conn, text: str, *, phone: bool = False, desktop_key: str | N
                 reply = coding
             else:
                 # Deterministic compose (explainers, knowledge cards, code scaffold).
-                reply = compose(decision, effects, explainer, text, memories, heavy=heavy)
+                reply = compose(
+                    decision,
+                    effects,
+                    explainer,
+                    text,
+                    memories,
+                    heavy=heavy,
+                    recent=recent,
+                )
     else:
-        reply = compose(decision, effects, explainer, text, memories, heavy=heavy)
+        reply = compose(
+            decision,
+            effects,
+            explainer,
+            text,
+            memories,
+            heavy=heavy,
+            recent=recent,
+        )
     if decision.action != "support":
         reply = as_modeled_response(reply)
     # Never surface leaked Cursor/control markup in the chat UI.

@@ -204,6 +204,31 @@ _REMEMBER = re.compile(
     r"(?:(?:my|your|the)\s+)?(?:long[- ]term\s+|permanent\s+)?memory"
     r")\b"
 )
+# Chat-scoped / nickname seeds stay ephemeral unless the person explicitly asks
+# for permanent/long-term memory (proposal-only until Dæo approves).
+_EPHEMERAL_SCOPE = re.compile(
+    r"(?i)\b("
+    r"(?:for|in|during)\s+this\s+(?:chat|conversation|session|thread)(?:\s+only)?"
+    r"|this\s+(?:chat|conversation)\s+only"
+    r"|ephemeral(?:ly)?"
+    r"|working\s+context\s+only"
+    r")\b"
+)
+_NICKNAME_SEED = re.compile(
+    r"(?i)\b("
+    r"(?:my\s+)?nickname\s+is\b|"
+    r"call\s+me\b|"
+    r"my\s+(?:preferred\s+)?(?:display\s+)?(?:name|handle)\s+is\b"
+    r")\b"
+)
+_LONG_TERM_MEMORY_ASK = re.compile(
+    r"(?i)\b("
+    r"long[- ]term(?:\s+memory)?"
+    r"|permanent(?:ly)?(?:\s+(?:in\s+)?memory)?"
+    r"|(?:save|store|write|put|add)\s+(?:that\s+|this\s+|it\s+)?"
+    r"(?:to|in|into)\s+(?:(?:my|your|the)\s+)?(?:long[- ]term\s+|permanent\s+)?memory"
+    r")\b"
+)
 _FALSE_MEMORY = re.compile(r"(?i)\b(you already (?:know|remember)|as you remember)\b")
 _HELP_ONLY = re.compile(r"(?i)^help[.!?]?$")
 _PRIVATE_KEY_BLOCK = re.compile(
@@ -351,6 +376,21 @@ def decide(text: str) -> Decision:
                 learn=False,
                 reasons=("Say the fact to keep. A bare remember request has nothing useful in it.",),
                 patterns=("remember_incomplete",),
+                redacted=shown,
+            )
+        ephemeral = (
+            bool(_EPHEMERAL_SCOPE.search(raw) or _NICKNAME_SEED.search(raw))
+            and not _LONG_TERM_MEMORY_ASK.search(raw)
+        )
+        if ephemeral:
+            return Decision(
+                verdict="useful",
+                action="remember",
+                learn=False,
+                reasons=(
+                    "Ephemeral chat/working-context note — not a long-term memory write.",
+                ),
+                patterns=("ephemeral_remember",),
                 redacted=shown,
             )
         return Decision(
