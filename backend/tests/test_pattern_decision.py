@@ -35,6 +35,16 @@ def test_explicit_long_term_nickname_still_proposes():
     assert "ephemeral_remember" not in decision.patterns
 
 
+def test_save_permanently_codename_still_proposes():
+    decision = decide(
+        "Please save permanently that my project codename is JacquardNight."
+    )
+    assert decision.action == "remember"
+    assert decision.learn is True
+    assert "remember" in decision.patterns
+    assert "ephemeral_remember" not in decision.patterns
+
+
 def test_ordinary_question_is_not_learned():
     decision = decide("what is a subnet mask?")
     assert decision.verdict == "useful"

@@ -74,3 +74,16 @@ def test_explicit_long_term_still_proposal_copy():
     lowered = reply.lower()
     assert "proposal" in lowered
     assert "long-term" in lowered
+
+
+def test_save_permanently_codename_is_proposal_not_silent_write():
+    message = "Please save permanently that my project codename is JacquardNight."
+    decision = decide(message)
+    assert decision.learn is True
+    assert "remember" in decision.patterns
+    assert "ephemeral_remember" not in decision.patterns
+    reply = fixed_policy_reply(decision, _empty_effects(), message, [], heavy=True)
+    assert reply is not None
+    lowered = reply.lower()
+    assert "proposal" in lowered
+    assert "ableton" not in lowered

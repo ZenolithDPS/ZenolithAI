@@ -200,7 +200,8 @@ _REMEMBER = re.compile(
     r"i prefer|"
     r"my name is|"
     r"call me|"
-    r"(?:add|put|save|store|write)\s+(?:that\s+|this\s+|it\s+)?(?:to|in|into)\s+"
+    r"(?:add|put|save|store|write)\s+permanently(?:\s+that)?"
+    r"|(?:add|put|save|store|write)\s+(?:that\s+|this\s+|it\s+)?(?:to|in|into)\s+"
     r"(?:(?:my|your|the)\s+)?(?:long[- ]term\s+|permanent\s+)?memory"
     r")\b"
 )
