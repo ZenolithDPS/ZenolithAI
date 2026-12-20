@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 
+from app import lora_pipeline
 from app.lora_pipeline import (
     CORPUS,
     TRAINING_FLOOR,
@@ -66,6 +67,40 @@ def test_held_out_leakage_blocks_gate(tmp_path, monkeypatch):
     finally:
         leak_path.unlink(missing_ok=True)
         (held / "held-leak.jsonl").unlink(missing_ok=True)
+
+
+def test_gate_blocks_field_schema_failures(monkeypatch):
+    monkeypatch.setattr(
+        lora_pipeline,
+        "count_governed_approved",
+        lambda: {"governed_approved_hq": 12000},
+    )
+    monkeypatch.setattr(lora_pipeline, "count_staged", lambda: {"staged_unique": 0})
+    monkeypatch.setattr(lora_pipeline, "smaller_pilot_approved", lambda: False)
+    monkeypatch.setattr(
+        lora_pipeline,
+        "validate_dataset",
+        lambda *, for_training=False: {
+            "ok_for_field_schema": False,
+            "governed_approved_hq": 12000,
+            "governed_valid_approved_rows": 997,
+            "approved_rows_scanned": 1000,
+            "staged_unique": 0,
+            "gap_to_10000": 0,
+            "ledger_residue_not_counted": True,
+            "music_blocked_rows": 0,
+            "held_out_id_leaks": 0,
+            "held_out_hash_leaks": 0,
+            "field_failure_count": 3,
+            "field_failures_sample": [],
+            "training_floor": TRAINING_FLOOR,
+        },
+    )
+    gates = lora_pipeline.gate_check()
+    assert gates["allow_real_train"] is False
+    assert gates["field_schema_ok"] is False
+    assert gates["field_failure_count"] == 3
+    assert any("field schema" in p for p in gates["hard_blockers"])
 
 
 def test_dry_verification_writes_manifest_and_does_not_train():

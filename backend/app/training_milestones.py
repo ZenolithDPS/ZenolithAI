@@ -1164,6 +1164,13 @@ def _installed_probe() -> dict:
     }
 
 
+def _safe_is_file(path: Path) -> bool:
+    try:
+        return path.is_file()
+    except OSError:
+        return False
+
+
 def report() -> dict:
     data = _read()
     examples = [item for item in data["examples"] if isinstance(item, dict)]
@@ -1322,8 +1329,8 @@ def report() -> dict:
             "seed_sheet": {
                 "csv": str(DEFAULT_SEED_CSV),
                 "jsonl": str(DEFAULT_SEED_JSONL),
-                "csv_found": DEFAULT_SEED_CSV.is_file(),
-                "jsonl_found": DEFAULT_SEED_JSONL.is_file(),
+                "csv_found": _safe_is_file(DEFAULT_SEED_CSV),
+                "jsonl_found": _safe_is_file(DEFAULT_SEED_JSONL),
                 "schema": list(SHEET_FIELDS),
                 "drafts_count_as_approved": False,
                 "held_out_convertible": False,

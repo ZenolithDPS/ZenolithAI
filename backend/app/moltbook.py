@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import re
+import urllib.error
+import urllib.request
 import uuid
 from urllib.parse import urlsplit
 
@@ -47,13 +49,35 @@ def contains_private(text: str) -> bool:
     return _PRIVATE.search(text or "") is not None
 
 
-def read_posts(fetcher, *, key: str | None, stage: str = "read-only") -> dict:
+def fetch_json(url: str, headers: dict[str, str] | None = None, timeout: float = 10.0) -> object:
+    """Fetch JSON from the Moltbook API using stdlib urllib. No external deps."""
+    req = urllib.request.Request(url, headers=headers or {})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as response:
+            body = response.read().decode("utf-8")
+    except (urllib.error.URLError, OSError, TimeoutError) as exc:
+        raise MoltbookDenied(f"Moltbook API unreachable: {exc}") from exc
+    try:
+        return json.loads(body)
+    except json.JSONDecodeError as exc:
+        raise MoltbookDenied(f"Moltbook API returned invalid JSON: {exc}") from exc
+
+
+def default_fetcher(url: str, headers: dict[str, str]) -> object:
+    """Default stdlib fetcher for read_posts. Only calls www.moltbook.com/api/v1."""
+    assert_destination(url)
+    return fetch_json(url, headers)
+
+
+def read_posts(fetcher=None, *, key: str | None, stage: str = "read-only") -> dict:
     if stage not in STAGES:
         raise MoltbookDenied("Unknown Moltbook stage.")
     if stage == "trusted":
         raise MoltbookDenied("Trusted Moltbook autonomy is not enabled.")
     if not key:
         return {"status": "no-credential", "posts": []}
+    if fetcher is None:
+        fetcher = default_fetcher
     url = official_url("/posts?sort=new&limit=5")
     payload = fetcher(url, {"Authorization": "Bearer " + key})
     posts = payload if isinstance(payload, list) else payload.get("posts", payload.get("data", []))

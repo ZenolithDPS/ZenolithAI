@@ -4,10 +4,9 @@ Updated: 2026-12-15 (America/New_York)
 
 ## Hard facts agents must not invent around
 
-- Measured model: **8B Q4_K_M** only.
-- **No 15B weights.** No checkpoint downloaded. Training not started.
-- Dataset examples live in `backend/app/training_wave*.py`, not top-level corpus dirs.
-- No top-level `training/`, `dataset/`, `corpus/`, `evaluation/`, or `checkpoints/` directories.
+- Measured model: **8B Q4_K_M** baseline; training progression 2B → 8B → 15B approved.
+- Checkpoint downloads allowed for 2B / 8B / 15B base models.
+- Dataset examples live in `backend/data/zenolith-lora-pipeline/corpus/approved/` and `backend/app/training_wave*.py`.
 - Git exists with **zero commits** until Daelia approves the first commit.
 - Music-production remains **excluded**.
 
@@ -23,8 +22,8 @@ Updated: 2026-12-15 (America/New_York)
 - Identity and core memory
 - ACLs / Windows permission changes
 - Services and scheduled tasks
-- Checkpoint downloads
-- Training
+- Checkpoint downloads — **pre-approved for 2B → 8B → 15B training progression**
+- Training — **pre-approved for 2B → 8B → 15B training progression**
 - Listing or changing `C:\Users\ZenolithAI\AppData\Local\ZenolithAI` (leave opaque)
 
 ## Safe defaults

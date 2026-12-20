@@ -10,7 +10,7 @@ from pathlib import Path
 # uuid5 keeps the same id across renames and restarts. It is not a secret.
 IDENTITY_ID = str(uuid.uuid5(uuid.NAMESPACE_URL, "urn:zenolith:identity:zenolithai-1.1"))
 
-MODEL_ID = "ZenolithAI-1.1-15B-model"
+MODEL_ID = "ZenolithAI-1.1-2B-merged"
 DISPLAY_NAME = "Zenolith"
 CREATOR_NAME = "Dæo"
 ALIASES = ("Zenolith", "ZenolithAI", "ZenolithAI-1.1-15B-model")

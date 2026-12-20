@@ -328,7 +328,7 @@ pub fn run_smoke_voice() -> Result<Value, String> {
         "token_value_exposed": false,
         "status_mode": status.get("mode"),
         "status_quiet_hours": status.get("quiet_hours"),
-        "status_ollama": status.get("ollama"),
+        "status_local_weights": status.get("ollama"),
         "probe": probe,
         "honesty": {
             "tauri_opens_microphone": false,
@@ -411,8 +411,8 @@ pub fn system_snapshot() -> Result<Value, String> {
         "architecture": {
             "app_body": "Tauri zenolith-desktop (Daelia session UI)",
             "nervous_system": "Local FastAPI on 127.0.0.1:8787",
-            "bootstrap_brain": "Dolphin 3 / Llama 3.1 8B Q4_K_M via Ollama tag zenolith:latest",
-            "end_state": "ZenolithAI-owned weights + runtime; Ollama is temporary runtime only",
+            "bootstrap_brain": "ZenolithAI own trained 2B LoRA merged weights (local)",
+            "end_state": "ZenolithAI-owned weights + runtime; no Ollama dependency",
             "not_claimed": ["AGI", "Tauri-alone intelligence", "finished ZenolithAI weights"],
             "provenance": label("planned"),
         },
@@ -426,7 +426,7 @@ pub fn system_snapshot() -> Result<Value, String> {
             "provenance": label("measured"),
         },
         "model_runtime": {
-            "ollama_reachable": status.get("ollama"),
+            "local_weights_reachable": status.get("ollama").cloned().unwrap_or(json!(false)),
             "installed_tag": installed.get("applies_to").cloned().or_else(|| Some(json!("installed 8B tag only"))),
             "parameter_size": installed.get("parameter_size"),
             "quantization": installed.get("quantization"),
@@ -586,7 +586,7 @@ pub fn run_smoke() -> Result<Value, String> {
         "api": assert_localhost_api()?,
         "token_source": token_source_label(),
         "token_value_exposed": false,
-        "status_ollama": status.get("ollama"),
+        "status_local_weights": status.get("ollama"),
         "probes": [greeting, refuse],
     }))
 }
@@ -656,7 +656,7 @@ pub fn run_smoke_full() -> Result<Value, String> {
         "probe_count": probes.len(),
         "probes": probes,
         "system": {
-            "ollama": snap.pointer("/model_runtime/ollama_reachable"),
+            "local_weights": snap.pointer("/model_runtime/local_weights_reachable"),
             "parameter_size": snap.pointer("/model_runtime/parameter_size"),
             "quantization": snap.pointer("/model_runtime/quantization"),
             "training_started": snap.pointer("/corpus_training/training_started"),
@@ -728,43 +728,42 @@ fn tcp_open(host_port: &str) -> bool {
     TcpStream::connect_timeout(&addr, Duration::from_millis(400)).is_ok()
 }
 
-fn probe_ollama() -> Value {
-    let listening = tcp_open("127.0.0.1:11434");
+fn probe_local_weights() -> Value {
+    let listening = tcp_open("127.0.0.1:8788");
     if !listening {
         return json!({
-            "name": "ollama",
+            "name": "local_weights",
             "ok": false,
             "listening": false,
-            "zenolith_tag": false,
-            "detail": "Nothing is listening on 127.0.0.1:11434.",
+            "detail": "Nothing is listening on 127.0.0.1:8788. ZenolithAI own weights server is down.",
         });
     }
     let agent = ureq::AgentBuilder::new()
         .timeout_connect(Duration::from_secs(2))
         .timeout_read(Duration::from_secs(5))
         .build();
-    match agent.get("http://127.0.0.1:11434/api/tags").call() {
+    match agent.get("http://127.0.0.1:8788/api/weights/status").call() {
         Ok(resp) => {
             let body = resp.into_string().unwrap_or_default();
-            let has = body.contains("zenolith");
+            let has = !body.is_empty();
             json!({
-                "name": "ollama",
+                "name": "local_weights",
                 "ok": has,
                 "listening": true,
-                "zenolith_tag": has,
+                "zenolith_weights": has,
                 "detail": if has {
-                    "Ollama up; zenolith tag present."
+                    "ZenithAI own weights server up and responding."
                 } else {
-                    "Ollama up, but zenolith tag was not found (no pulls attempted)."
+                    "Weights server up but returned empty status."
                 },
             })
         }
         Err(err) => json!({
-            "name": "ollama",
+            "name": "local_weights",
             "ok": false,
             "listening": true,
-            "zenolith_tag": false,
-            "detail": format!("Ollama port open but /api/tags failed: {err}"),
+            "zenolith_weights": false,
+            "detail": format!("Weights server port open but status failed: {err}"),
         }),
     }
 }
@@ -787,7 +786,7 @@ fn probe_backend() -> Value {
             "listening": true,
             "authenticated": true,
             "mode": status.get("mode"),
-            "ollama_flag": status.get("ollama"),
+            "local_weights_flag": status.get("ollama"),
             "detail": "Local API reachable with ProgramData bearer (value never shown).",
         }),
         Err(err) => {
@@ -817,19 +816,19 @@ pub fn recovery_probe() -> Result<Value, String> {
     let root = project_root();
     let log_dir = runtime_log_dir(&root);
     let backend = probe_backend();
-    let ollama = probe_ollama();
+    let local_weights = probe_local_weights();
     let backend_ok = backend.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
-    let ollama_ok = ollama.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
+    let weights_ok = local_weights.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
     let failed: Vec<&str> = [
         (!backend_ok).then_some("backend"),
-        (!ollama_ok).then_some("ollama"),
+        (!weights_ok).then_some("local_weights"),
     ]
     .into_iter()
     .flatten()
     .collect();
 
     Ok(json!({
-        "ok": backend_ok && ollama_ok,
+        "ok": backend_ok && weights_ok,
         "api_base": api_base(),
         "token_source": token_source_label(),
         "token_value_exposed": false,
@@ -840,7 +839,7 @@ pub fn recovery_probe() -> Result<Value, String> {
         "failed_services": failed,
         "services": {
             "backend": backend,
-            "ollama": ollama,
+            "local_weights": local_weights,
             "desktop_ui": {
                 "name": "desktop_ui",
                 "ok": true,

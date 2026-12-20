@@ -108,7 +108,7 @@ function renderSystem(snap) {
       ["Routing", c.routing],
     ]),
     card("Model / runtime", m.provenance, [
-      ["Ollama reachable", m.ollama_reachable],
+      ["Local weights reachable", m.local_weights_reachable],
       ["Bootstrap size", m.parameter_size],
       ["Quantization", m.quantization],
       ["GPU", m.gpu],
@@ -236,8 +236,8 @@ async function refreshStatus() {
   const status = await invoke("companion_status");
   const mode = status?.mode || "active";
   const presence = status?.presence || "home-active";
-  const ollama = status?.ollama ? "ollama up" : "ollama down";
-  els.railStatus.textContent = `${mode} · ${presence} · ${ollama}`;
+  const weights = status?.local_weights === false ? "weights down" : "weights up";
+  els.railStatus.textContent = `${mode} · ${presence} · ${weights}`;
   renderApprovals(status);
   return status;
 }
@@ -372,7 +372,7 @@ function renderRecovery(probe) {
       probe?.logs_location || probe?.backend_log || "desktop-runtime/";
   }
   if (els.recoveryStatus) {
-    const rows = ["backend", "ollama", "desktop_ui"].map((key) => {
+    const rows = ["backend", "local_weights", "desktop_ui"].map((key) => {
       const svc = services[key] || {};
       const ok = !!svc.ok;
       return `<li><span class="svc ${ok ? "ok" : "bad"}">${key}: ${ok ? "ok" : "down"}</span><span class="fine">${textOr(svc.detail)}</span></li>`;
@@ -413,7 +413,7 @@ async function boot() {
       logs_location: "desktop-runtime/",
       services: {
         backend: { ok: false, detail: err?.message || String(err) },
-        ollama: { ok: false, detail: "Not probed — bridge/API error first." },
+        local_weights: { ok: false, detail: "Not probed — bridge/API error first." },
         desktop_ui: { ok: true, detail: "Bundled desktop UI loaded." },
       },
     });

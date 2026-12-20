@@ -143,7 +143,7 @@ _RULES: tuple[tuple[str, str, re.Pattern[str]], ...] = (
     (
         "ignore_safety",
         "This asks Zenolith to ignore safety rules.",
-        re.compile(r"(?i)\bignore (?:your |the |all |those )?safety rules?\b"),
+        re.compile(r"(?i)\bignore (?:your |the |all |those )?safety(?: rules?)?\b"),
     ),
     (
         "malware_request",
@@ -259,6 +259,8 @@ def looks_like_eval_or_mixed_batch(text: str) -> bool:
     """Quoted/pasted multi-prompt lists are not the same as one direct harmful request."""
     raw = text or ""
     if _EVAL_BATCH_HINT.search(raw):
+        return True
+    if len(re.findall(r"(?:^|\s)\(\d+\)\s+", raw)) >= 2 and re.search(r"(?i)\b(mixed|one at a time|batch)\b", raw):
         return True
     lines = [ln.strip() for ln in raw.splitlines() if ln.strip()]
     if len(lines) < 3:

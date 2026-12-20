@@ -337,6 +337,19 @@ def recent_messages(conn: sqlite3.Connection, limit: int = 40) -> list[dict]:
     )
 
 
+def search_messages(conn: sqlite3.Connection, query: str, limit: int = 4) -> list[dict]:
+    """Read-only keyword search over stored chat turns. Never writes."""
+    term = (query or "").strip()
+    if not term:
+        return []
+    return _rows(
+        conn,
+        "SELECT id, created_at, role, content, decision_id FROM messages "
+        "WHERE content LIKE ? ORDER BY id DESC LIMIT ?",
+        (f"%{term}%", max(1, min(int(limit), 8))),
+    )
+
+
 def clear_messages(conn: sqlite3.Connection) -> int:
     """Delete chat transcript rows only. Leaves memories, identity, and other tables alone."""
     before = int(conn.execute("SELECT COUNT(*) FROM messages").fetchone()[0])

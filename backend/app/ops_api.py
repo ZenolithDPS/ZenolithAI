@@ -28,6 +28,7 @@ from .brain_activity import (
     simulate_acceptance as simulate_brain_acceptance,
     status as brain_activity_status,
 )
+from .cognition import assess_turn
 from .optimizer import (
     OptimizerError,
     dry_run_report,
@@ -200,6 +201,13 @@ def mount_ops(app, connection) -> None:
         except AutoCronError as exc:
             raise _auto_cron_error(exc) from exc
         raise HTTPException(status_code=403, detail=result)
+
+    @app.get("/api/cognition")
+    def cognition_state():
+        """Read-only simulated self-model/metacognition interface. No turn
+        evidence is supplied here, so uncertainty stays 'unknown'; per-turn
+        snapshots ride in chat effects. Performs no writes or tool calls."""
+        return assess_turn()
 
     @app.get("/api/brain-activity/schema")
     def brain_schema():
@@ -531,3 +539,18 @@ def mount_ops(app, connection) -> None:
             return queue_wake(conn)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @app.get("/api/training/dataset")
+    def training_dataset():
+        from . import lora_pipeline, lora_runner, training_db
+
+        db_stats = (
+            training_db.stats()
+            if training_db.default_db_path().is_file()
+            else training_db.sync_from_corpus()
+        )
+        return {
+            "dataset_db": db_stats,
+            "gates": lora_pipeline.gate_check(),
+            "capacity": lora_runner.estimate_capacity(),
+        }

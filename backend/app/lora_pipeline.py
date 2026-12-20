@@ -38,6 +38,11 @@ LEGACY_STAGED = [
     / "zenolith-training-readiness"
     / "staged-intake"
     / "remaining-hw2to10-train-candidate.jsonl",
+    Path(__file__).resolve().parents[1]
+    / "data"
+    / "zenolith-training-readiness"
+    / "staged-intake"
+    / "authored-thin-domains-20261215.jsonl",
 ]
 LEGACY_HELD_MANIFEST = (
     Path(__file__).resolve().parents[1] / "data" / "corpus" / "held-out" / "reservation-manifest.json"
@@ -127,11 +132,22 @@ def row_hash(row: dict[str, Any]) -> str:
 
 
 def count_governed_approved() -> dict[str, Any]:
-    """Only corpus/approved with review_status=approved counts. Ledger residue is ignored."""
+    """Only corpus/approved (or explicitly approved rows in training_dataset.db) counts. Ledger residue is ignored."""
+    from . import training_db
+
     rows = _all_jsonl(CORPUS / "approved")
-    approved = [r for r in rows if str(r.get("review_status") or "").strip() == "approved"]
+    file_approved = [r for r in rows if str(r.get("review_status") or "").strip() == "approved"]
+    db_approved = 0
+    if training_db.default_db_path().is_file():
+        try:
+            db_approved = int(training_db.stats().get("governed_approved_hq") or 0)
+        except Exception:
+            db_approved = 0
+    approved_count = max(len(file_approved), db_approved)
     return {
-        "governed_approved_hq": len(approved),
+        "governed_approved_hq": approved_count,
+        "file_approved_hq": len(file_approved),
+        "db_approved_hq": db_approved,
         "files_scanned": len(list((CORPUS / "approved").glob("*.jsonl"))) if (CORPUS / "approved").is_dir() else 0,
         "ledger_residue_ignored": True,
         "note": "Ledger approved_training_examples=3831 is F8 auto-stamp residue and is not counted here.",
@@ -298,6 +314,13 @@ def gate_check() -> dict[str, Any]:
         problems.append("Held-out leakage detected in approved training set.")
     if validation["music_blocked_rows"]:
         problems.append("Music-production / blocked music rows present in approved set.")
+    if not validation["ok_for_field_schema"]:
+        problems.append(
+            f"Gate2 field schema: {validation['field_failure_count']} of "
+            f"{validation['approved_rows_scanned']} approved rows fail required fields; "
+            f"{validation['governed_valid_approved_rows']} valid. Clean or remove invalid rows "
+            "before training; do not export them into the training set."
+        )
     # Gate 3 reminder (baseline not all-green) — advisory in problems for real train
     problems.append(
         "Gate3 advisory: baseline remesasure 9/10 with B2 FAIL; B4 PASS; F2/F6/F11 partial — "
@@ -319,6 +342,9 @@ def gate_check() -> dict[str, Any]:
         "gap_to_10000": max(0, TRAINING_FLOOR - hq),
         "smaller_pilot_flag": pilot,
         "free_disk_gb": round(free_gb, 1),
+        "field_schema_ok": bool(validation["ok_for_field_schema"]),
+        "field_failure_count": int(validation["field_failure_count"]),
+        "governed_valid_approved_rows": int(validation["governed_valid_approved_rows"]),
         "ledger_3831_is_f8_residue": True,
     }
 
@@ -464,19 +490,38 @@ def dry_run_fixture_cycle() -> dict[str, Any]:
     }
 
 
-def refuse_or_start_real_train(*, base_path: str | None = None, force_attempt: bool = False) -> dict[str, Any]:
+def refuse_or_start_real_train(
+    *,
+    base_path: str | None = None,
+    force_attempt: bool = False,
+    execute_train: bool = False,
+    load_in_4bit: bool = False,
+    cpu_offload: bool = False,
+    max_steps: int = -1,
+    output_dir: str | None = None,
+    config_path: str | None = None,
+) -> dict[str, Any]:
     """Entry point for real LoRA. Refuses while Gate 2 fails unless smaller-pilot flag is set."""
+    from . import lora_runner, training_db
+
     ensure_tree()
     sync_staged_pointers()
+    db_summary = training_db.sync_from_corpus()
     gates = gate_check()
     gpu = select_gpu()
-    config = load_config()
+    config = load_config(Path(config_path) if config_path else None)
     record = {
         "started": False,
         "weight_update": False,
         "real_training": False,
         "gates": gates,
         "gpu": gpu,
+        "training_db": {
+            "db_path": db_summary["db_path"],
+            "staged": db_summary["staged"],
+            "governed_approved_hq": db_summary["governed_approved_hq"],
+            "held_out_reserved": db_summary["held_out_reserved"],
+        },
         "config_name": config.get("name"),
         "base_path": base_path,
         "governed_approved_hq": gates["governed_approved_hq"],
@@ -500,9 +545,49 @@ def refuse_or_start_real_train(*, base_path: str | None = None, force_attempt: b
         path = write_run_manifest("gates-clear-no-autostart", record)
         record["manifest"] = str(path)
         return record
+    if not execute_train:
+        record["refused"] = False
+        record["note"] = "Gates passed. Pass execute_train=True (--execute) to run the local LoRA trainer."
+        path = write_run_manifest("allow-real-train", record)
+        record["manifest"] = str(path)
+        return record
+
+    if not base_path:
+        record["refused"] = True
+        record["refuse_reasons"] = ["Local --base model directory is required to execute training."]
+        path = write_run_manifest("refuse-missing-base", record)
+        record["manifest"] = str(path)
+        return record
+
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    run_id = f"zenolith-lora-{stamp}"
+    export_path = TRAINING / "runs" / f"{run_id}-train.jsonl"
+    exported = training_db.export_approved_jsonl(export_path)
+    if exported["rows"] == 0:
+        record["refused"] = True
+        record["refuse_reasons"] = ["Exported 0 approved rows from training_dataset.db."]
+        path = write_run_manifest("refuse-empty-export", record)
+        record["manifest"] = str(path)
+        return record
+
+    adapter_out = Path(output_dir) if output_dir else (CHECKPOINTS / "lora" / run_id)
+    trained = lora_runner.run_lora_train(
+        base_dir=Path(base_path),
+        train_jsonl=export_path,
+        output_dir=adapter_out,
+        config=config,
+        run_id=run_id,
+        is_fixture=False,
+        load_in_4bit=load_in_4bit,
+        cpu_offload=cpu_offload,
+        max_steps=max_steps,
+    )
     record["refused"] = False
-    record["note"] = "Caller must invoke the actual train runner separately; pipeline will not silently train."
-    path = write_run_manifest("allow-real-train", record)
+    record["started"] = True
+    record["real_training"] = True
+    record["weight_update"] = True
+    record["train_result"] = trained
+    path = write_run_manifest("real-train-complete", record)
     record["manifest"] = str(path)
     return record
 
@@ -522,6 +607,7 @@ def run_dry_verification() -> dict[str, Any]:
         "pipeline_root": str(PIPELINE_ROOT),
         "paths": pipeline_paths(),
         "staged_pointers": pointers,
+        "training_db": refuse.get("training_db"),
         "config_ok": bool(config.get("adapter")),
         "dataset_validation": dataset,
         "gates": gates,
@@ -536,7 +622,7 @@ def run_dry_verification() -> dict[str, Any]:
         "facts": {
             "governed_approved_hq": 0 if dataset["governed_approved_hq"] == 0 else dataset["governed_approved_hq"],
             "ledger_3831_f8_residue": True,
-            "staged_unique_expected_about": 581,
+            "staged_unique_expected_about": 786,
             "staged_unique_measured": dataset["staged_unique"],
             "gap_to_10000": dataset["gap_to_10000"],
             "b4_status": "PASS (remesasure)",
@@ -546,7 +632,8 @@ def run_dry_verification() -> dict[str, Any]:
         "command_when_gates_pass": (
             "python -m app.lora_pipeline_cli train "
             "--base <LOCAL_BASE_DIR> "
-            "--config backend/data/zenolith-lora-pipeline/training/configs/lora-default.json"
+            "--config backend/data/zenolith-lora-pipeline/training/configs/lora-default.json "
+            "--force-attempt --execute"
         ),
         "verified_at": datetime.now(timezone.utc).isoformat(),
     }

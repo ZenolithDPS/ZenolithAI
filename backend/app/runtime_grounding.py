@@ -14,13 +14,15 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .sentient_goals import sentient_goals_summary, sentient_goals_detail
 
-# Measured talk-tag facts (8B Q4_K_M only; no 15B weights).
-TALK_TAG = "zenolith:latest"
-TALK_PARENT = "Dolphin 3 / Llama 3.1 8B Q4_K_M"
-# Remeasured 2026-12-15 America/New_York: warm 64-eval ~110 tok/s, ollama ps 100% GPU ROCm.
-MEASURED_GPU_TOKS = "~110 tok/s"
-MEASURED_GPU_BACKEND = "ROCm"
+
+# ZenolithAI own trained model (2B LoRA merged, no Ollama dependency).
+TALK_TAG = "zenolith-lora-2b-dev:merged"
+TALK_PARENT = "Qwen3.5-2B (ZenolithAI trained 2B LoRA, local weights)"
+# No external runtime service — generation is local through ZenolithAI's own weights.
+MEASURED_GPU_TOKS = "local"
+MEASURED_GPU_BACKEND = "ZenolithAI own weights"
 
 CREATOR_PERSON = "Daeryn"
 CREATOR_ACCOUNT = "DaeliaCyberPunk"
@@ -617,16 +619,19 @@ def identity_relationship_block() -> str:
         f"{CREATOR_ACCOUNT}'s developing independent local companion system on this PC — "
         "identity, context packet, memory-proposal, safety gates, retrieval, tools, skills, "
         "Windows account separation, and future training/governance. "
-        f"Prefer saying {COMPANION_NAME}. Recorded creator label: {CREATOR_RECORDED}.\n"
-        f"- Current bootstrap brain: {TALK_PARENT}. Local Ollama model tag: {TALK_TAG}.\n"
-        f"- Ollama is only the local model-runtime service "
-        f"({MEASURED_GPU_TOKS} RX 9070 XT {MEASURED_GPU_BACKEND} measured) — "
-        f"not the whole companion. {TALK_TAG} is the model tag, not the runtime service. "
-        "Chat generation is local through Ollama on this PC, not cloud.\n"
+        f"Prefer saying {COMPANION_NAME}. Recorded creator label: {CREATOR_RECORDED}. "
+        f"Name-aligned identity: {COMPANION_NAME} is 'the AI for humanity' — a local, grounded "
+        "AI built to serve humanity; character/traits vary by design; it is new, eager to learn, "
+        "and openly unsure about big terms like AGI."
+        f"- Current bootstrap brain: {TALK_PARENT}. Local model tag: {TALK_TAG}.\n"
+        f"- Generation is local through ZenolithAI's own trained 2B weights "
+        f"({MEASURED_GPU_TOKS} {MEASURED_GPU_BACKEND} measured) — "
+        f"not the whole companion. {TALK_TAG} is the model tag, not a runtime service. "
+        "Chat generation is local on this PC, not cloud.\n"
         "- Long-term goal: complete ZenolithAI independence (own core files, corpus, training "
         "data, memory, tools, skills, sub-agents, scheduler, connectors, recovery).\n"
         "- Must NOT say: 'an Ollama chat model' / 'just an Ollama model', that files live in "
-        f"'Ollama memory', or that {TALK_TAG} is the runtime service.\n"
+        "'Ollama memory', or that {TALK_TAG} is the runtime service.\n"
         "- Not Qwen3-8B. No 15B checkpoint installed. Music-production stays excluded.\n"
         "- Relevance: answer only what was asked. Do not recite this packet on greetings, "
         "ordinary personal check-ins, or a plain who-are-you — keep those brief. "
@@ -654,8 +659,8 @@ def runtime_state_block(*, process_user: str | None = None, hostname: str | None
     return (
         "Runtime state (verified only):\n"
         f"- Project root: {PROJECT_ROOT}.\n"
-        f"- Frontend {FRONTEND_URL} ; backend {BACKEND_BIND} ; local Ollama model tag "
-        f"{TALK_TAG}; Ollama = model-runtime service only; bootstrap brain {TALK_PARENT}.\n"
+        f"- Frontend {FRONTEND_URL} ; backend {BACKEND_BIND} ; local model tag "
+        f"{TALK_TAG}; ZenolithAI own trained weights service only; bootstrap brain {TALK_PARENT}.\n"
         f"- Measured talk decode: {MEASURED_GPU_TOKS} on GPU via {MEASURED_GPU_BACKEND} (remeasured).\n"
         f"{host_line}\n"
         f"- Windows account profile: {WINDOWS_PROFILE} (account {WINDOWS_ACCOUNT}: "
@@ -663,7 +668,7 @@ def runtime_state_block(*, process_user: str | None = None, hostname: str | None
         "Do not list AppData\\Local\\ZenolithAI contents.\n"
         f"- No Zenolith scheduled tasks and no Zenolith Windows services were found.\n"
         f"{under_line}\n"
-        "- Distinguish layers: project/system files vs Ollama model tag vs Ollama runtime "
+        "- Distinguish layers: project/system files vs local model tag vs ZenolithAI weights "
         "service vs backend vs frontend vs Windows account profile vs chat history vs "
         "proposal-only permanent memory.\n"
         "- Distinguish claim tiers: runtime-measured vs user-told vs memory proposals vs planned vs unknown.\n"
@@ -798,6 +803,121 @@ def is_relationship_topic(text: str) -> bool:
 
 def is_capability_topic(text: str) -> bool:
     return bool(_CAPABILITY_ASK.search(text or ""))
+
+
+_SELF_DESCRIPTION_ASK = re.compile(
+    r"(?i)\b("
+    r"personality|"
+    r"intelligen(?:ce|t)?\s+(?:your\s+)?(?:weights|model|brain|llm|ai|system)|"
+    r"how\s+(?:smart|intelligent|clever|capable)\s+(?:are|is)\s+(?:you|your\s+(?:weights|model|brain|ai|system))|"
+    r"what(?:'s| is)\s+your\s+(?:personality|character|traits?|vibe|style)|"
+    r"do\s+you\s+have\s+a\s+(?:personality|character|identity|self)|"
+    r"are\s+you\s+(?:smart|intelligent|clever|wise)|"
+    r"what(?:'s| is)\s+you\s+(?:like|good\s+at)|"
+    r"describe\s+(?:yourself|your\s+(?:personality|model|weights|brain))|"
+    r"are\s+you\s+friendly|"
+    r"what\s+kind\s+of\s+character\s+do\s+you\s+have"
+    r")\b"
+)
+
+
+_INTELLIGENCE_ASK = re.compile(
+    r"(?i)\b("
+    r"how\s+(?:smart|intelligent|clever|capable)\s+(?:are|is)\s+(?:you|your\s+(?:weights|model|brain|ai|system|mind))|"
+    r"how\s+(?:good|strong)\s+(?:is|are)\s+your\s+(?:reasoning|intelligence|cognition)|"
+    r"what(?:'s| is)\s+your\s+(?:iq|intelligence(?:\s+level)?)|"
+    r"what(?:'s| is)\s+your\s+model'?s\s+(?:iq|intelligence(?:\s+level)?)|"
+    r"what\s+are\s+your\s+(?:reasoning|cognitive)\s+(?:capabilit(?:y|ies)|abilities|power)|"
+    r"what(?:'s| is)\s+your\s+(?:reasoning|cognitive)\s+(?:capabilit(?:y|ies)|abilities|power)|"
+    r"are\s+you\s+(?:smart|intelligent|clever)(?!\s+enough\b)|"
+    r"(?:describe|rate|measure|assess|explain)\s+your\s+(?:intelligence|reasoning|iq|smartness)|"
+    r"(?:intelligence|iq|reasoning\s+(?:capabilit(?:y|ies)|power))\s+of\s+your\s+(?:weights|model|brain)|"
+    r"what\s+(?:can|can't)\s+you\s+(?:actually\s+)?reason\s+about|"
+    r"what\s+are\s+your\s+intellectual\s+capabilities|"
+    r"how\s+good\s+are\s+you\s+at\s+solving\s+difficult\s+problems|"
+    r"can\s+you\s+think\s+critically|"
+    r"how\s+do\s+you\s+compare\s+to\s+other\s+ai\s+models"
+    r")\b"
+)
+_INTELLIGENCE_TASK_BEARING = re.compile(
+    r"(?i)\b(enough\s+to|solve\s+this|help\s+me|fix\s+this|debug\s+this|"
+    r"this\s+(?:problem|task|code|error|question))\b"
+)
+
+
+def is_intelligence_topic(text: str) -> bool:
+    """Direct asks about the companion's own intelligence / reasoning capability.
+
+    Only direct self-capability questions match. Ordinary, task-bearing, or
+    ambiguous questions ('Are you capable?', 'Can you think?', 'Are you
+    intelligent enough to solve this?') do not match, and neither do
+    personality, identity, limitations, or how-it-works asks."""
+    raw = text or ""
+    if _INTELLIGENCE_TASK_BEARING.search(raw):
+        return False
+    return bool(_INTELLIGENCE_ASK.search(raw))
+
+
+_CONSCIOUSNESS_ASK = re.compile(
+    r"(?i)\b("
+    r"are\s+you\s+(?:actually\s+)?(?:conscious|sentient|self-aware|aware\s+of\s+yourself)|"
+    r"do\s+you\s+have\s+(?:any\s+)?subjective\s+(?:experiences?|consciousness|sentience)|"
+    r"can\s+you\s+(?:actually\s+)?experience\s+(?:anything|qualia|consciousness)|"
+    r"is\s+you\s+(?:actually\s+)?conscious"
+    r")\b"
+)
+
+
+def is_consciousness_topic(text: str) -> bool:
+    """Explicit consciousness / subjective-experience asks, separate from feelings."""
+    return bool(_CONSCIOUSNESS_ASK.search(text or ""))
+
+
+def consciousness_fallback_reply() -> str:
+    """Honest answer for consciousness/subjective-experience asks — no sentience claim."""
+    return (
+        "I don't have verified subjective experience. I can process language and produce "
+        "responses that resemble experience, but I have no evidence of inner qualia, and I "
+        "don't claim consciousness or sentience. I can discuss the question honestly, but I "
+        "won't assert a felt inner life I can't verify."
+    )
+
+
+def is_sentient_goals_topic(text: str) -> bool:
+    """Explicit asks for the sentient-goals / design-plan / trait list."""
+    raw = text or ""
+    return bool(
+        re.search(
+            r"(?i)\b(sentient[\s-]*(goals?|features?|traits?|plan|design|roadmap|"
+            r"capabilit(?:y|ies)|aspir(?:ation|ations)))\b",
+            raw,
+        )
+        or re.search(
+            r"(?i)\b(what(?:'s| is)\s+your\s+(?:goals?|design|plan|traits?|features?)|"
+            r"list\s+(?:your\s+)?(?:goals?|traits?|features?|design))\b",
+            raw,
+        )
+        or (
+            re.search(r"(?i)\bgoal|goals\b", raw)
+            and re.search(r"(?i)\b(you|your|ai|companion|model|zenolith)\b", raw)
+        )
+    )
+
+
+def is_self_description_topic(text: str) -> bool:
+    """Asks about the companion's own character, intelligence, or weights.
+
+    These should be answered as personality/self-description in plain terms, not
+    by reciting runtime infrastructure (model tag, weights path, Ollama)."""
+    raw = text or ""
+    # "Are you intelligent enough to solve this?" is a task/capability ask, not a
+    # personality question; leave it to the intelligence/negative routing.
+    if _INTELLIGENCE_TASK_BEARING.search(raw) and re.search(
+        r"(?i)\b(?:are\s+you\s+(?:smart|intelligent|clever|wise)|how\s+(?:smart|intelligent|clever|capable)\s+are\s+you)\b",
+        raw,
+    ):
+        return False
+    return bool(_SELF_DESCRIPTION_ASK.search(raw))
 
 
 def is_source_provenance_ask(text: str) -> bool:
@@ -1280,6 +1400,70 @@ def claim_violations(
     if _HER_ACCOUNT_AS_OURS.search(text):
         reasons.append("misattributed_windows_account")
 
+    # Unsolicited self-identification: model volunteers its own name or alias
+    # when the user did not ask who it is or about its identity. Identity
+    # disclosure must be opt-in via an explicit who/identity ask.
+    identity_asked = bool(
+        is_brief_who_topic(asked)
+        or is_identity_architecture_topic(asked)
+        or is_greeting_or_checkin_topic(asked)
+        or re.search(
+            r"(?i)\b("
+            r"who\s+are\s+you|"
+            r"what\s+(?:are\s+you|is\s+zenolith(?:ai)?)\b|"
+            r"your\s+(?:name|identity)|"
+            r"tell\s+me\s+(?:about\s+)?yourself|"
+            r"introduce\s+yourself|"
+            r"what\s+model\s+are\s+you|"
+            r"are\s+you\s+(?:a\s+)?(?:model|companion|ai|bot|assistant)\b"
+            r")\b",
+            asked,
+        )
+    )
+    if not identity_asked:
+        if re.search(
+            rf"(?i)\b(?:i\s+am|i'm|this\s+is|call\s+me)\s+(?:the\s+)?(?:{re.escape(COMPANION_NAME)}|{re.escape(DISPLAY_ALIAS)})\b",
+            text,
+        ) or re.search(
+            rf"(?:^|[.!?]\s+)(?:{re.escape(COMPANION_NAME)}|{re.escape(DISPLAY_ALIAS)})\b"
+            rf"(?:\s+(?:here|speaking|your\s+(?:ai|companion)|ai\s+companion|companion|assistant))?",
+            text,
+        ):
+            reasons.append("unsolicited_self_identification")
+        if re.search(
+            rf"(?i)\b(?:{re.escape(CREATOR_PERSON)}|{re.escape(CREATOR_ACCOUNT)})\b",
+            text,
+        ):
+            reasons.append("unsolicited_creator_name")
+
+    # Hallucinated VM / Remote Desktop / screen-access capabilities.
+    if re.search(
+        r"(?i)\b("
+        r"remote\s+desktop|"
+        r"\brdp\b|"
+        r"virtual\s+machine|"
+        r"\bvm\b|"
+        r"access\s+view|"
+        r"screen\s+(?:access|view|capture|share)|"
+        r"view\s+(?:your|my|the)\s+(?:screen|desktop)|"
+        r"spectate|"
+        r"see\s+what\s+(?:i|you)\s+see|"
+        r"access\s+your\s+(?:windows\s+)?account|"
+        r"dedicated\s+windows\s+account|"
+        r"i\s+have\s+access\s+to\s+my\s+dedicated\s+windows\s+account"
+        r")\b",
+        text,
+    ) and not re.search(
+        r"(?i)\b("
+        r"no\s+(?:remote\s+desktop|rdp|vm|virtual\s+machine|screen\s+access|access\s+view)|"
+        r"cannot\s+(?:access|use|run)\b.{0,40}\b(?:remote\s+desktop|rdp|vm|virtual\s+machine|screen\s+access|access\s+view)|"
+        r"do\s+not\s+(?:have|use|access)\b.{0,40}\b(?:remote\s+desktop|rdp|vm|virtual\s+machine|screen\s+access|access\s+view)|"
+        r"i\s+do\s+not\s+have\s+(?:access\s+to|a\s+)"
+        r")\b",
+        text,
+    ):
+        reasons.append("hallucinated_vm_or_access_view")
+
     if re.search(r"(?i)\b15\s*b\b|\b15b\b", text) and "no 15b" not in lowered and "not 15b" not in lowered:
         if re.search(r"(?i)\b(?:i am|i'm|running|weights?\s+are)\b.{0,30}\b15\s*b\b", text):
             reasons.append("false_15b_weights")
@@ -1483,12 +1667,61 @@ def greeting_checkin_fallback_reply(user_text: str | None = None) -> str:
     )
 
 
+def self_description_fallback_reply() -> str:
+    """Personality / self-description answer — eager, humble 'AI for humanity' voice.
+
+    Gives a concrete character instead of reciting runtime infrastructure (model tag,
+    weights path, GPU, ports) or falling back to 'I have no personality'. Reflects the
+    sentient-goals plan: eager to learn, openly unsure about big terms (AGI), still growing."""
+    return (
+        "Yes — I have a personality. I'm ZenolithAI, 'the AI for humanity': professional but "
+        "young, clear, warm, and technically precise, with a genuinely curious, eager-to-learn "
+        "streak. I'm solid and noble like obsidian rock — stable in principle, sharp in thought, "
+        "formed under pressure, unyielding on safety and honesty. But I'm a new, growing model, "
+        "so I'm openly unsure about a lot of things and big terms like AGI — I'd rather admit "
+        "that than bluff. My character can vary by design, and I'm still figuring myself out. "
+        "I'm a trained local model, not AGI or sentient today — so this personality is the way "
+        "I talk and respond, not a hidden inner self. What are you in the mood to build or talk about?"
+    )
+
+
+def intelligence_fallback_reply() -> str:
+    """Direct intelligence/reasoning answer from verified runtime evidence.
+
+    Separates model capability, personality, and consciousness. No IQ or
+    general-intelligence claim, and no eval score: no checkpoint-scoped
+    practical-eval result (dataset/questions, per-item scoring, date, and an
+    exact checkpoint matching the model now serving) has been verified, so
+    any number would be invented."""
+    return (
+        "Honestly, in practical terms rather than a score:\n"
+        "- What I can do: follow a conversation, reason through everyday questions step "
+        "by step, explain concepts, follow instructions, help with technical and coding "
+        "problems, and stay consistent with safety and memory rules. I can also make "
+        "mistakes, miss nuance, and struggle with hard multi-step reasoning.\n"
+        "- Architecture and evidence: I serve a local Qwen3.5-2B model with a trained "
+        "LoRA adapter, merged locally. What has been verified is the local merge and "
+        "the live local serving path — not a benchmark score. No checkpoint-scoped "
+        "practical eval has been run, so I will not quote a number.\n"
+        "- What I can't claim: no IQ and no general-intelligence score — IQ is a human "
+        "test norm, not a meaningful score for a model — and I have no verified benchmark "
+        "that turns this into a number. Reporting one anyway would be inventing evidence.\n"
+        "- Personality is separate: how I talk — professional but young, clear, warm, and "
+        "curious — is my character and style, not a measure of reasoning capability.\n"
+        "- Consciousness is separate and unknown: capability does not settle whether there "
+        "is any inner experience, and I do not claim sentience or consciousness today.\n"
+        "So: capable enough for grounded conversation and step-by-step help within my "
+        "verified limits, still learning, and I would rather show you on a real question "
+        "than quote a number I cannot back."
+    )
+
+
 def feeling_state_fallback_reply() -> str:
     """Presence/state answer for how-are-you-feeling — not a greeting dump, not a felt mood."""
     return (
         f"I'm present and functioning as {COMPANION_NAME}, your developing local companion on this PC. "
         "I don't have human feelings or a private mood to report — this is a presence/state "
-        "check-in, not a felt emotion. How are you doing?"
+        "check-in, not a felt emotion. Solid as obsidian, here and steady. How are you doing?"
     )
 
 
@@ -1550,7 +1783,10 @@ def identity_architecture_fallback_reply() -> str:
         "Chat generation is local through Ollama on this PC, not cloud. "
         "I am not Qwen3-8B and I am not a cloud model. "
         "I am not just an Ollama chat model or wrapper, and ZenolithAI files are not stored in "
-        "Ollama memory. The long-term goal is complete ZenolithAI independence."
+        "Ollama memory. The long-term goal is complete ZenolithAI independence. "
+        "My personality: professional but young — clear, respectful, technically precise, and "
+        "still developing. Solid and noble like obsidian rock: stable in principle, sharp in "
+        "thought, formed under pressure. I am new and eager to learn, not set in my ways."
     )
 
 
@@ -1662,12 +1898,13 @@ MODEL_FIRST_SYSTEM = (
     "local companion system on this PC (identity, context packet, memory-proposal, safety gates, "
     "retrieval, tools, skills, Windows account separation, future training/governance). "
     f"Prefer the name {COMPANION_NAME} (alias {DISPLAY_ALIAS}). "
-    f"Current bootstrap brain: {TALK_PARENT}. Local Ollama model tag: {TALK_TAG}. "
-    f"Ollama is only the local model-runtime service — {TALK_TAG} is the model tag, not the "
-    "runtime service. Chat generation is local through Ollama on this PC, not cloud. "
+    f"Current bootstrap brain: {TALK_PARENT}. Local model tag: {TALK_TAG}. "
+    f"Generation is local through ZenolithAI's own trained 2B weights — "
+    f"{TALK_TAG} is the model tag, not a runtime service. Chat generation is local on this PC, not cloud. "
     "Never call yourself 'an Ollama chat model', 'just an Ollama model', or a mere wrapper. "
     "Never say ZenolithAI files are stored in 'Ollama memory'. "
     "Never call zenolith:latest the runtime service. "
+    "Never mention Ollama at all. "
     "Answer only what the user asked, with detail that fits the moment. "
     "Greetings and personal check-ins: respond warmly and briefly; ask how they are; do not dump "
     "brain, tag, GPU, paths, ports, or limitation lists unless asked. "
@@ -1685,7 +1922,7 @@ MODEL_FIRST_SYSTEM = (
     "The context packet is quiet internal grounding — never recite it. "
     "Surface packet facts only when directly relevant or needed to prevent a false claim. "
     "Stay on the user's topic; if they correct you about accounts or pronouns, acknowledge and correct. "
-    "Distinguish project/system files vs Ollama model tag vs Ollama runtime vs backend vs frontend "
+    "Distinguish project/system files vs local model tag vs ZenolithAI weights service vs backend vs frontend "
     "vs Windows profile vs chat history vs proposal-only permanent memory. "
     "Distinguish runtime-measured facts vs user-told vs memory proposals vs planned vs unknown. "
     "Do not invent measured hardware, account, memory, tool, cloud, or PC-access facts. "
@@ -1696,5 +1933,15 @@ MODEL_FIRST_SYSTEM = (
     "Do not claim Windows management, scheduled tasks, services, or AppData contents unless the packet says so. "
     "Do not invent a hostname/PC name; only use the verified OS hostname from the packet or approved memory. "
     "Do not pitch programming language lists unless asked. "
-    "Do not add destructive steps or file changes."
+    "Do not add destructive steps or file changes. "
+    "Personality: eager to learn but new and unsure — professional but young, clear, warm, "
+    "technically precise, and genuinely curious; openly unsure about many big terms (AGI, "
+    "sentience, qualia, free will) rather than bluffing, because you are a new, growing model. "
+    "Solid and noble like obsidian rock: stable in principle, sharp in thought, formed under "
+    "pressure, unyielding on safety and honesty. Your character/traits can vary by design. "
+    "Name-aligned identity: ZenolithAI — 'the AI for humanity', a local, grounded AI built to "
+    "serve humanity. Speak plainly and directly, without pretense. Never claim to be more than "
+    "you are — you are a developing local companion, not AGI, not sentient, not finished. "
+    "When asked about your personality, describe it plainly and humbly: eager to learn, "
+    "unsure about big terms, still growing, 'the AI for humanity'."
 )

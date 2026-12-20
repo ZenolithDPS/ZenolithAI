@@ -23,8 +23,10 @@ from .identity import identity_record, model_card, propose_display_rename
 from .ops_api import mount_ops
 from .actions import permit
 from .agents import complete_agent_task
-from .moltbook import MoltbookDenied, save_draft
+from .moltbook import MoltbookDenied, read_posts, save_draft
 from .evaluation import cycle_report
+from .teacher_service import TeacherServiceError, get_teacher_service
+from .intelligence_router import IntelligenceMode, MODEL_HIGH, MODEL_QUICK, get_intelligence_router
 from .training_milestones import MilestoneDenied, add_example, record_evaluation, report as training_report
 from .runtime import (
     RuntimeDenied,
@@ -88,6 +90,10 @@ class ActionIn(BaseModel):
 
 class DraftIn(BaseModel):
     text: str = Field(min_length=1, max_length=4000)
+
+
+class MoltbookKeyIn(BaseModel):
+    key: str = Field(min_length=1, max_length=200)
 
 
 class RenameIn(BaseModel):
@@ -229,6 +235,80 @@ class TrainingEvalIn(BaseModel):
     after: dict[str, float]
 
 
+class TeacherGenerateIn(BaseModel):
+    prompt: str = Field(min_length=1, max_length=8000)
+    system: str | None = Field(default=None, max_length=2000)
+    temperature: float | None = Field(default=None, ge=0.0, le=2.0)
+    top_p: float | None = Field(default=None, ge=0.0, le=1.0)
+    top_k: int | None = Field(default=None, ge=1, le=100)
+    max_tokens: int | None = Field(default=None, ge=1, le=4096)
+
+
+class TeacherStatusResponse(BaseModel):
+    backend_available: bool
+    model_file_available: bool
+    model_loaded: bool
+    load_error: str | None
+    model_identifier: str
+    config: dict
+    inference_in_progress: bool
+
+
+class TeacherLoadResponse(BaseModel):
+    success: bool
+    loaded: bool
+    error: str | None
+    message: str | None
+
+
+class TeacherGenerateResponse(BaseModel):
+    text: str
+    success: bool
+    error: str | None
+    usage: dict
+
+
+class TeacherUnloadResponse(BaseModel):
+    success: bool
+    loaded: bool
+    error: str | None
+    message: str | None
+
+
+class IntelligenceModeIn(BaseModel):
+    mode: IntelligenceMode
+
+
+class IntelligenceModeResponse(BaseModel):
+    mode: str
+    active_model: dict
+
+
+class IntelligenceModelsResponse(BaseModel):
+    mode: str
+    active_model: dict
+    models: dict
+
+
+class IntelligenceGenerateIn(BaseModel):
+    prompt: str = Field(min_length=1, max_length=8000)
+    mode: IntelligenceMode | None = Field(default=None)
+    system: str | None = Field(default=None, max_length=2000)
+    temperature: float | None = Field(default=None, ge=0.0, le=2.0)
+    top_p: float | None = Field(default=None, ge=0.0, le=1.0)
+    top_k: int | None = Field(default=None, ge=1, le=100)
+    max_tokens: int | None = Field(default=None, ge=1, le=4096)
+
+
+class IntelligenceGenerateResponse(BaseModel):
+    text: str
+    success: bool
+    error: str | None
+    mode: str
+    model: dict
+    usage: dict
+
+
 class TokenMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request, call_next):
         if request.url.path.startswith("/api"):
@@ -293,7 +373,7 @@ def create_app(db_path: Path | None = None) -> FastAPI:
             "name": "Zenolith",
             "local": True,
             "network": "localhost-only",
-            "ollama": ollama_reachable(),
+            "ollama": False,
             "learning": "pattern-decision",
             "identity_id": identity_record()["id"],
             "model_id": identity_record()["model_id"],
@@ -454,6 +534,72 @@ def create_app(db_path: Path | None = None) -> FastAPI:
         except MilestoneDenied as exc:
             raise HTTPException(status_code=422, detail=exc.reason) from exc
 
+    @app.get("/api/teacher/status", response_model=TeacherStatusResponse)
+    def teacher_status(service=Depends(get_teacher_service)):
+        return service.status()
+
+    @app.post("/api/teacher/load", response_model=TeacherLoadResponse)
+    def teacher_load(service=Depends(get_teacher_service)):
+        return service.load()
+
+    @app.post("/api/teacher/generate", response_model=TeacherGenerateResponse)
+    def teacher_generate(body: TeacherGenerateIn, service=Depends(get_teacher_service)):
+        try:
+            return service.generate(
+                body.prompt,
+                system=body.system,
+                temperature=body.temperature,
+                top_p=body.top_p,
+                top_k=body.top_k,
+                max_tokens=body.max_tokens,
+            )
+        except TeacherServiceError as exc:
+            raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+    @app.post("/api/teacher/unload", response_model=TeacherUnloadResponse)
+    def teacher_unload(service=Depends(get_teacher_service)):
+        return service.unload()
+
+    @app.get("/api/intelligence/mode", response_model=IntelligenceModeResponse)
+    def intelligence_mode():
+        router = get_intelligence_router()
+        mode = router.get_mode()
+        return {
+            "mode": mode.value,
+            "active_model": MODEL_HIGH if mode == IntelligenceMode.HIGH else MODEL_QUICK,
+        }
+
+    @app.post("/api/intelligence/mode", response_model=IntelligenceModeResponse)
+    def intelligence_set_mode(body: IntelligenceModeIn):
+        router = get_intelligence_router()
+        return router.set_mode(body.mode)
+
+    @app.get("/api/intelligence/models", response_model=IntelligenceModelsResponse)
+    def intelligence_models():
+        router = get_intelligence_router()
+        mode = router.get_mode()
+        return {
+            "mode": mode.value,
+            "active_model": MODEL_HIGH if mode == IntelligenceMode.HIGH else MODEL_QUICK,
+            "models": router.model_availability(),
+        }
+
+    @app.post("/api/intelligence/generate", response_model=IntelligenceGenerateResponse)
+    def intelligence_generate(body: IntelligenceGenerateIn):
+        router = get_intelligence_router()
+        try:
+            return router.generate(
+                body.prompt,
+                mode=body.mode,
+                system=body.system,
+                temperature=body.temperature,
+                top_p=body.top_p,
+                top_k=body.top_k,
+                max_tokens=body.max_tokens,
+            )
+        except Exception as exc:  # noqa: BLE001
+            raise HTTPException(status_code=500, detail=str(exc)) from exc
+
     @app.get("/api/skills")
     def skills():
         return {"skills": list_skills()}
@@ -473,6 +619,13 @@ def create_app(db_path: Path | None = None) -> FastAPI:
     def moltbook_draft(body: DraftIn):
         try:
             return save_draft(body.text)
+        except MoltbookDenied as exc:
+            raise HTTPException(status_code=403, detail=exc.reason) from exc
+
+    @app.get("/api/moltbook/posts")
+    def moltbook_posts(key: str = ""):
+        try:
+            return read_posts(key=key, stage="read-only")
         except MoltbookDenied as exc:
             raise HTTPException(status_code=403, detail=exc.reason) from exc
 
