@@ -17,6 +17,24 @@ from .companion import handle_message, ollama_reachable
 from .runtime_grounding import code_revision
 from .cronjob import list_jobs
 from .desktop import enqueue
+from .notifications import (
+    create_notification,
+    list_notifications,
+    mark_read,
+    mark_all_read,
+    dismiss_notification,
+    notification_count,
+    cleanup_old_notifications,
+)
+from .autonomy import (
+    LEVEL_OBSERVE, LEVEL_ANALYZE, LEVEL_PROPOSE, LEVEL_EXECUTE, LEVEL_RESTRICTED,
+    level_name,
+    create_task, list_tasks, get_task, update_task, cancel_task, execute_task,
+    check_permission,
+    create_proposal, list_proposals, decide_proposal,
+    record_cycle, list_cycles, notify_finding,
+    ensure_tables,
+)
 from .health import health_report
 from .home import assert_background_session
 from .identity import identity_record, model_card, propose_display_rename
@@ -158,6 +176,107 @@ class PhoneHomeIn(BaseModel):
 
 class ChatIn(BaseModel):
     message: str = Field(min_length=1, max_length=8000)
+
+
+class NotificationIn(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    body: str = Field(min_length=1, max_length=2000)
+    kind: str = Field(default="info", max_length=40)
+    severity: str = Field(default="low", max_length=20)
+    dedup_key: str | None = Field(default=None, max_length=200)
+    source: str = Field(default="system", max_length=80)
+
+
+class NotificationMarkReadIn(BaseModel):
+    notification_id: int
+
+
+class NotificationDismissIn(BaseModel):
+    notification_id: int
+
+
+# --- Autonomy supervisor models ---
+
+class AutonomyTaskIn(BaseModel):
+    objective: str = Field(min_length=1, max_length=500)
+    reason: str = Field(min_length=1, max_length=1000)
+    expected_result: str = Field(min_length=1, max_length=1000)
+    required_capabilities: list[str] = Field(default_factory=list)
+    resource_requirements: dict = Field(default_factory=dict)
+    permission_level: int = Field(default=0, ge=0, le=4)
+    dedup_key: str | None = Field(default=None, max_length=200)
+    source: str = Field(default="system", max_length=80)
+
+
+class AutonomyTaskUpdateIn(BaseModel):
+    status: str | None = None
+    result: str | None = None
+    verification_evidence: dict | None = None
+    approved_by: str | None = None
+    approved_at: str | None = None
+    executed_at: str | None = None
+    completed_at: str | None = None
+
+
+class AutonomyTaskExecuteIn(BaseModel):
+    mode: str = Field(default="active", max_length=40)
+    quiet_hours: bool = False
+
+
+class AutonomyTaskCancelIn(BaseModel):
+    task_id: int
+
+
+class AutonomyPermissionCheckIn(BaseModel):
+    action_name: str = Field(min_length=1, max_length=200)
+    permission_level: int = Field(default=0, ge=0, le=4)
+    mode: str = Field(default="active", max_length=40)
+    quiet_hours: bool = False
+
+
+class AutonomyProposalIn(BaseModel):
+    problem_description: str = Field(min_length=1, max_length=2000)
+    affected_subsystem: str = Field(min_length=1, max_length=200)
+    proposed_change: str = Field(min_length=1, max_length=2000)
+    expected_benefit: str = Field(min_length=1, max_length=1000)
+    verification_procedure: str = Field(min_length=1, max_length=1000)
+    rollback_procedure: str = Field(min_length=1, max_length=1000)
+    supporting_evidence: dict | None = None
+    potential_regressions: list[str] | None = None
+    required_permissions: list[str] | None = None
+    proposal_id: str | None = Field(default=None, max_length=100)
+
+
+class AutonomyProposalDecideIn(BaseModel):
+    proposal_id: str = Field(min_length=1, max_length=100)
+    decision: str  # 'approved' | 'rejected'
+    decided_by: str = Field(min_length=1, max_length=200)
+
+
+class AutonomyCycleIn(BaseModel):
+    wake_reason: str = Field(min_length=1, max_length=200)
+    attended: str = Field(min_length=1, max_length=500)
+    skipped: str = Field(min_length=1, max_length=500)
+    focus: str = Field(min_length=1, max_length=200)
+    phase: str = Field(min_length=1, max_length=100)
+    action_kind: str = Field(min_length=1, max_length=100)
+    goal_origin: str = Field(min_length=1, max_length=200)
+    evidence_fingerprint: str = Field(min_length=1, max_length=200)
+    state_fingerprint: str = Field(min_length=1, max_length=200)
+    outcome: str = Field(min_length=1, max_length=500)
+    useful: int = Field(default=0, ge=0, le=1)
+    repeated_without_evidence: int = Field(default=0, ge=0)
+    needs_approval: int = Field(default=0, ge=0, le=1)
+    approval_kind: str = Field(default="", max_length=100)
+    explanation: str = Field(min_length=1, max_length=1000)
+    detail: dict | None = None
+
+
+class AutonomyNotifyIn(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    body: str = Field(min_length=1, max_length=1000)
+    dedup_key: str | None = Field(default=None, max_length=200)
+    severity: str = Field(default="low", max_length=20)
 
 
 class ReminderIn(BaseModel):
@@ -402,6 +521,185 @@ def create_app(db_path: Path | None = None) -> FastAPI:
     @app.post("/api/notices/check")
     def notice_check(body: NoticeIn, conn=Depends(connection)):
         return should_notify(conn, body.key)
+
+    # --- Notifications (desktop companion) ---
+
+    @app.get("/api/notifications")
+    def notifications_list(
+        conn=Depends(connection),
+        unread_only: bool = False,
+        limit: int = 50,
+    ):
+        return list_notifications(conn, unread_only=unread_only, limit=limit)
+
+    @app.post("/api/notifications")
+    def notifications_create(body: NotificationIn, conn=Depends(connection)):
+        return create_notification(
+            conn,
+            title=body.title,
+            body=body.body,
+            kind=body.kind,
+            severity=body.severity,
+            dedup_key=body.dedup_key,
+            source=body.source,
+        )
+
+    @app.post("/api/notifications/mark-read")
+    def notifications_mark_read(body: NotificationMarkReadIn, conn=Depends(connection)):
+        ok = mark_read(conn, body.notification_id)
+        return {"ok": ok}
+
+    @app.post("/api/notifications/mark-all-read")
+    def notifications_mark_all_read(conn=Depends(connection)):
+        count = mark_all_read(conn)
+        return {"count": count}
+
+    @app.post("/api/notifications/dismiss")
+    def notifications_dismiss(body: NotificationDismissIn, conn=Depends(connection)):
+        ok = dismiss_notification(conn, body.notification_id)
+        return {"ok": ok}
+
+    @app.get("/api/notifications/count")
+    def notifications_count(conn=Depends(connection)):
+        return {"count": notification_count(conn, unread_only=True)}
+
+    # --- Autonomy supervisor endpoints ---
+
+    @app.post("/api/autonomy/tasks")
+    def autonomy_create_task(body: AutonomyTaskIn, conn=Depends(connection)):
+        return create_task(
+            conn,
+            objective=body.objective,
+            reason=body.reason,
+            expected_result=body.expected_result,
+            required_capabilities=body.required_capabilities,
+            resource_requirements=body.resource_requirements,
+            permission_level=body.permission_level,
+            dedup_key=body.dedup_key,
+            source=body.source,
+        )
+
+    @app.get("/api/autonomy/tasks")
+    def autonomy_list_tasks(
+        conn=Depends(connection),
+        status: str | None = None,
+        permission_level: int | None = None,
+        limit: int = 50,
+    ):
+        return list_tasks(conn, status=status, permission_level=permission_level, limit=limit)
+
+    @app.get("/api/autonomy/tasks/{task_id}")
+    def autonomy_get_task(task_id: int, conn=Depends(connection)):
+        task = get_task(conn, task_id)
+        if task is None:
+            raise HTTPException(status_code=404, detail="Task not found")
+        return task
+
+    @app.post("/api/autonomy/tasks/{task_id}")
+    def autonomy_update_task(
+        task_id: int, body: AutonomyTaskUpdateIn, conn=Depends(connection)
+    ):
+        task = update_task(
+            conn,
+            task_id,
+            status=body.status,
+            result=body.result,
+            verification_evidence=body.verification_evidence,
+            approved_by=body.approved_by,
+            approved_at=body.approved_at,
+            executed_at=body.executed_at,
+            completed_at=body.completed_at,
+        )
+        if task is None:
+            raise HTTPException(status_code=404, detail="Task not found")
+        return task
+
+    @app.post("/api/autonomy/tasks/cancel")
+    def autonomy_cancel_task(body: AutonomyTaskCancelIn, conn=Depends(connection)):
+        ok = cancel_task(conn, body.task_id)
+        return {"ok": ok}
+
+    @app.post("/api/autonomy/tasks/{task_id}/execute")
+    def autonomy_execute_task(
+        task_id: int, body: AutonomyTaskExecuteIn, conn=Depends(connection)
+    ):
+        return execute_task(conn, task_id, mode=body.mode, quiet_hours=body.quiet_hours)
+
+    @app.post("/api/autonomy/permission-check")
+    def autonomy_check_permission(body: AutonomyPermissionCheckIn):
+        return check_permission(
+            action_name=body.action_name,
+            permission_level=body.permission_level,
+            mode=body.mode,
+            quiet_hours=body.quiet_hours,
+        )
+
+    @app.post("/api/autonomy/proposals")
+    def autonomy_create_proposal(body: AutonomyProposalIn, conn=Depends(connection)):
+        return create_proposal(
+            conn,
+            problem_description=body.problem_description,
+            affected_subsystem=body.affected_subsystem,
+            proposed_change=body.proposed_change,
+            expected_benefit=body.expected_benefit,
+            verification_procedure=body.verification_procedure,
+            rollback_procedure=body.rollback_procedure,
+            supporting_evidence=body.supporting_evidence,
+            potential_regressions=body.potential_regressions,
+            required_permissions=body.required_permissions,
+            proposal_id=body.proposal_id,
+        )
+
+    @app.get("/api/autonomy/proposals")
+    def autonomy_list_proposals(
+        conn=Depends(connection), status: str | None = None, limit: int = 50
+    ):
+        return list_proposals(conn, status=status, limit=limit)
+
+    @app.post("/api/autonomy/proposals/decide")
+    def autonomy_decide_proposal(body: AutonomyProposalDecideIn, conn=Depends(connection)):
+        result = decide_proposal(
+            conn, body.proposal_id, decision=body.decision, decided_by=body.decided_by
+        )
+        if result is None:
+            raise HTTPException(status_code=404, detail="Proposal not found")
+        return result
+
+    @app.post("/api/autonomy/cycles")
+    def autonomy_record_cycle(body: AutonomyCycleIn, conn=Depends(connection)):
+        return record_cycle(
+            conn,
+            wake_reason=body.wake_reason,
+            attended=body.attended,
+            skipped=body.skipped,
+            focus=body.focus,
+            phase=body.phase,
+            action_kind=body.action_kind,
+            goal_origin=body.goal_origin,
+            evidence_fingerprint=body.evidence_fingerprint,
+            state_fingerprint=body.state_fingerprint,
+            outcome=body.outcome,
+            useful=body.useful,
+            repeated_without_evidence=body.repeated_without_evidence,
+            needs_approval=body.needs_approval,
+            approval_kind=body.approval_kind,
+            explanation=body.explanation,
+            detail=body.detail,
+        )
+
+    @app.get("/api/autonomy/cycles")
+    def autonomy_list_cycles(conn=Depends(connection), limit: int = 50):
+        return list_cycles(conn, limit=limit)
+
+    @app.post("/api/autonomy/notify")
+    def autonomy_notify(body: AutonomyNotifyIn, conn=Depends(connection)):
+        return notify_finding(
+            conn,
+            title=body.title,
+            body=body.body,
+            dedup_key=body.dedup_key,
+            severity=body.severity,
+        )
 
     @app.get("/api/runtime")
     def runtime(conn=Depends(connection)):

@@ -7,6 +7,33 @@
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
+    <!-- Avatar shell: full crystalline character (idle by default) -->
+    <div id="avatar-shell" class="avatar-shell idle">
+      <div class="avatar-glow"></div>
+      <div class="avatar">
+        <div class="avatar-core">
+          <div class="avatar-facet" style="--facet-rot: 0deg;"></div>
+          <div class="avatar-facet" style="--facet-rot: 60deg;"></div>
+          <div class="avatar-facet" style="--facet-rot: 120deg;"></div>
+          <div class="avatar-ring"></div>
+          <div class="avatar-energy"></div>
+          <div class="avatar-emblem">O/</div>
+        </div>
+        <div class="compact-indicator" id="avatar-compact-indicator"></div>
+        <div class="avatar-label" id="avatar-label"><span class="avatar-status">idle</span></div>
+        <div class="avatar-mode" id="avatar-mode">HIGH</div>
+      </div>
+      <!-- Compact presence orb (shown when minimized / compact-presence) -->
+      <div id="compact-orb" class="avatar compact hidden" aria-label="ZenolithAI companion">
+        <div class="avatar-core">
+          <div class="avatar-ring"></div>
+          <div class="avatar-energy"></div>
+          <div class="avatar-emblem">O/</div>
+        </div>
+        <div class="compact-indicator"></div>
+      </div>
+    </div>
+
     <div id="recovery" class="recovery" hidden>
       <div class="recovery-card">
         <p class="mark">ZenolithAI</p>
@@ -27,12 +54,14 @@
         <p class="mark">ZenolithAI</p>
         <p class="tagline">Local companion body</p>
         <nav>
-          <button type="button" class="nav active" data-panel="chat">Chat</button>
-          <button type="button" class="nav" data-panel="system">System</button>
-          <button type="button" class="nav" data-panel="settings">Settings</button>
+        <button type="button" class="nav active" data-panel="chat">Chat</button>
+        <button type="button" class="nav" data-panel="system">System</button>
+        <button type="button" class="nav" data-panel="settings">Settings</button>
+        <button type="button" class="nav" data-panel="notifications">Notifications</button>
         </nav>
         <p id="rail-status" class="rail-status">Connecting…</p>
         <p class="fine">localhost API only · ZenolithAI own weights · secrets never shown</p>
+        <span id="rail-notification-dot" class="notification-dot" hidden title="New notification"></span>
       </aside>
 
       <main>
@@ -83,6 +112,18 @@
             </div>
           </header>
           <div id="settings-body" class="settings"></div>
+        </section>
+
+        <section id="panel-notifications" class="panel">
+          <header class="panel-head">
+            <div>
+              <h1>Notifications</h1>
+              <p class="sub">Local notifications from ZenolithAI — mark read or dismiss</p>
+            </div>
+            <button type="button" id="notifications-refresh">Refresh</button>
+          </header>
+          <div id="notifications-list" class="notifications-list"></div>
+          <p id="notifications-empty" class="fine empty" hidden>No notifications.</p>
         </section>
       </main>
     </div>

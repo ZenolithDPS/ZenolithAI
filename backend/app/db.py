@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import sqlite3
 from datetime import date, datetime, timedelta
@@ -228,6 +229,78 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
     version INTEGER PRIMARY KEY,
     applied_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS notifications (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at TEXT NOT NULL,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'info',
+    severity TEXT NOT NULL DEFAULT 'low',
+    read INTEGER NOT NULL DEFAULT 0,
+    dismissed INTEGER NOT NULL DEFAULT 0,
+    dedup_key TEXT,
+    source TEXT NOT NULL DEFAULT 'system',
+    data_json TEXT NOT NULL DEFAULT '{}'
+);
+CREATE TABLE IF NOT EXISTS autonomy_tasks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    objective TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    expected_result TEXT NOT NULL,
+    required_capabilities TEXT NOT NULL DEFAULT '[]',
+    resource_requirements TEXT NOT NULL DEFAULT '{}',
+    permission_level INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'pending',
+    result TEXT,
+    verification_evidence TEXT NOT NULL DEFAULT '{}',
+    approved_by TEXT,
+    approved_at TEXT,
+    executed_at TEXT,
+    completed_at TEXT,
+    dedup_key TEXT,
+    source TEXT NOT NULL DEFAULT 'system'
+);
+CREATE TABLE IF NOT EXISTS autonomy_proposals (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    proposal_id TEXT NOT NULL UNIQUE,
+    problem_description TEXT NOT NULL,
+    supporting_evidence TEXT NOT NULL DEFAULT '{}',
+    affected_subsystem TEXT NOT NULL,
+    proposed_change TEXT NOT NULL,
+    expected_benefit TEXT NOT NULL,
+    potential_regressions TEXT NOT NULL DEFAULT '[]',
+    required_permissions TEXT NOT NULL DEFAULT '[]',
+    verification_procedure TEXT NOT NULL,
+    rollback_procedure TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'open',
+    decision TEXT,
+    decided_at TEXT,
+    decided_by TEXT
+);
+CREATE TABLE IF NOT EXISTS autonomy_cycles (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at TEXT NOT NULL,
+    wake_reason TEXT NOT NULL,
+    attended TEXT NOT NULL,
+    skipped TEXT NOT NULL,
+    focus TEXT NOT NULL,
+    phase TEXT NOT NULL,
+    action_kind TEXT NOT NULL,
+    goal_origin TEXT NOT NULL,
+    evidence_fingerprint TEXT NOT NULL,
+    state_fingerprint TEXT NOT NULL,
+    outcome TEXT NOT NULL,
+    useful INTEGER NOT NULL DEFAULT 0,
+    repeated_without_evidence INTEGER NOT NULL DEFAULT 0,
+    needs_approval INTEGER NOT NULL DEFAULT 0,
+    approval_kind TEXT NOT NULL DEFAULT '',
+    explanation TEXT NOT NULL,
+    detail_json TEXT NOT NULL DEFAULT '{}'
+);
 """
 
 SCHEMA_VERSION = 1
@@ -239,6 +312,14 @@ def now() -> str:
 
 def today() -> str:
     return date.today().isoformat()
+
+
+def json_dumps(obj) -> str:
+    return json.dumps(obj, ensure_ascii=False)
+
+
+def json_loads(text: str) -> object:
+    return json.loads(text)
 
 
 def default_db_path() -> Path:

@@ -155,6 +155,10 @@ pub fn get_health() -> Result<Value, String> {
     request("GET", "/api/health/report", None)
 }
 
+pub fn intelligence_models() -> Result<Value, String> {
+    request("GET", "/api/intelligence/models", None)
+}
+
 pub fn get_runtime() -> Result<Value, String> {
     request("GET", "/api/runtime", None)
 }
@@ -181,6 +185,43 @@ pub fn get_skills() -> Result<Value, String> {
 
 pub fn clear_chat() -> Result<Value, String> {
     request("POST", "/api/chat/clear", Some(json!({})))
+}
+
+pub fn notifications_list() -> Result<Value, String> {
+    request("GET", "/api/notifications?unread_only=false&limit=50", None)
+}
+
+pub fn notifications_count() -> Result<Value, String> {
+    request("GET", "/api/notifications/count", None)
+}
+
+pub fn notifications_create(title: &str, body: &str, kind: &str, severity: &str) -> Result<Value, String> {
+    request(
+        "POST",
+        "/api/notifications",
+        Some(json!({
+            "title": title,
+            "body": body,
+            "kind": kind,
+            "severity": severity,
+        })),
+    )
+}
+
+pub fn notifications_mark_read(notification_id: u64) -> Result<Value, String> {
+    request(
+        "POST",
+        "/api/notifications/mark-read",
+        Some(json!({ "notification_id": notification_id })),
+    )
+}
+
+pub fn notifications_dismiss(notification_id: u64) -> Result<Value, String> {
+    request(
+        "POST",
+        "/api/notifications/dismiss",
+        Some(json!({ "notification_id": notification_id })),
+    )
 }
 
 pub fn send_chat(message: &str) -> Result<Value, String> {
@@ -976,4 +1017,246 @@ pub fn ensure_local_services() -> Result<Value, String> {
         "start": started,
         "probe": started.get("probe").cloned().unwrap_or(before),
     }))
+}
+
+// --- Autonomy supervisor API functions ---
+
+pub fn autonomy_create_task(
+    objective: &str,
+    reason: &str,
+    expected_result: &str,
+    required_capabilities: &str,
+    resource_requirements: &str,
+    permission_level: i64,
+    dedup_key: Option<&str>,
+    source: Option<&str>,
+) -> Result<Value, String> {
+    let mut body = json!({
+        "objective": objective,
+        "reason": reason,
+        "expected_result": expected_result,
+        "required_capabilities": required_capabilities,
+        "resource_requirements": resource_requirements,
+        "permission_level": permission_level,
+    });
+    if let Some(k) = dedup_key {
+        body["dedup_key"] = Value::String(k.to_string());
+    }
+    if let Some(s) = source {
+        body["source"] = Value::String(s.to_string());
+    }
+    request("POST", "/api/autonomy/tasks", Some(body))
+}
+
+pub fn autonomy_list_tasks(
+    status: Option<&str>,
+    permission_level: Option<i64>,
+    limit: Option<i64>,
+) -> Result<Value, String> {
+    let mut path = String::from("/api/autonomy/tasks");
+    let mut first = true;
+    if let Some(s) = status {
+        path.push_str(if first { "?" } else { "&" });
+        path.push_str(&format!("status={}", s));
+        first = false;
+    }
+    if let Some(l) = permission_level {
+        path.push_str(if first { "?" } else { "&" });
+        path.push_str(&format!("permission_level={}", l));
+        first = false;
+    }
+    if let Some(l) = limit {
+        path.push_str(if first { "?" } else { "&" });
+        path.push_str(&format!("limit={}", l));
+    }
+    request("GET", &path, None)
+}
+
+pub fn autonomy_get_task(task_id: u64) -> Result<Value, String> {
+    request("GET", &format!("/api/autonomy/tasks/{}", task_id), None)
+}
+
+pub fn autonomy_update_task(
+    task_id: u64,
+    status: Option<&str>,
+    result: Option<&str>,
+    verification_evidence: Option<&str>,
+    approved_by: Option<&str>,
+    approved_at: Option<&str>,
+    executed_at: Option<&str>,
+    completed_at: Option<&str>,
+) -> Result<Value, String> {
+    let mut body = json!({});
+    if let Some(s) = status { body["status"] = Value::String(s.to_string()); }
+    if let Some(r) = result { body["result"] = Value::String(r.to_string()); }
+    if let Some(v) = verification_evidence {
+        body["verification_evidence"] = serde_json::from_str(v).unwrap_or(Value::Null);
+    }
+    if let Some(a) = approved_by { body["approved_by"] = Value::String(a.to_string()); }
+    if let Some(a) = approved_at { body["approved_at"] = Value::String(a.to_string()); }
+    if let Some(e) = executed_at { body["executed_at"] = Value::String(e.to_string()); }
+    if let Some(c) = completed_at { body["completed_at"] = Value::String(c.to_string()); }
+    request("POST", &format!("/api/autonomy/tasks/{}", task_id), Some(body))
+}
+
+pub fn autonomy_cancel_task(task_id: u64) -> Result<Value, String> {
+    request(
+        "POST",
+        "/api/autonomy/tasks/cancel",
+        Some(json!({ "task_id": task_id })),
+    )
+}
+
+pub fn autonomy_execute_task(task_id: u64, mode: &str, quiet_hours: bool) -> Result<Value, String> {
+    request(
+        "POST",
+        &format!("/api/autonomy/tasks/{}/execute", task_id),
+        Some(json!({ "mode": mode, "quiet_hours": quiet_hours })),
+    )
+}
+
+pub fn autonomy_permission_check(
+    action_name: &str,
+    permission_level: i64,
+    mode: &str,
+    quiet_hours: bool,
+) -> Result<Value, String> {
+    request(
+        "POST",
+        "/api/autonomy/permission-check",
+        Some(json!({
+            "action_name": action_name,
+            "permission_level": permission_level,
+            "mode": mode,
+            "quiet_hours": quiet_hours,
+        })),
+    )
+}
+
+pub fn autonomy_create_proposal(
+    problem_description: &str,
+    affected_subsystem: &str,
+    proposed_change: &str,
+    expected_benefit: &str,
+    verification_procedure: &str,
+    rollback_procedure: &str,
+    supporting_evidence: Option<&str>,
+    potential_regressions: Option<&str>,
+    required_permissions: Option<&str>,
+    proposal_id: Option<&str>,
+) -> Result<Value, String> {
+    let mut body = json!({
+        "problem_description": problem_description,
+        "affected_subsystem": affected_subsystem,
+        "proposed_change": proposed_change,
+        "expected_benefit": expected_benefit,
+        "verification_procedure": verification_procedure,
+        "rollback_procedure": rollback_procedure,
+    });
+    if let Some(e) = supporting_evidence {
+        body["supporting_evidence"] = serde_json::from_str(e).unwrap_or(Value::Null);
+    }
+    if let Some(r) = potential_regressions {
+        body["potential_regressions"] = serde_json::from_str(r).unwrap_or(Value::Null);
+    }
+    if let Some(p) = required_permissions {
+        body["required_permissions"] = serde_json::from_str(p).unwrap_or(Value::Null);
+    }
+    if let Some(id) = proposal_id {
+        body["proposal_id"] = Value::String(id.to_string());
+    }
+    request("POST", "/api/autonomy/proposals", Some(body))
+}
+
+pub fn autonomy_list_proposals(status: Option<&str>, limit: Option<i64>) -> Result<Value, String> {
+    let mut path = String::from("/api/autonomy/proposals");
+    let mut first = true;
+    if let Some(s) = status {
+        path.push_str(if first { "?" } else { "&" });
+        path.push_str(&format!("status={}", s));
+        first = false;
+    }
+    if let Some(l) = limit {
+        path.push_str(if first { "?" } else { "&" });
+        path.push_str(&format!("limit={}", l));
+    }
+    request("GET", &path, None)
+}
+
+pub fn autonomy_decide_proposal(
+    proposal_id: &str,
+    decision: &str,
+    decided_by: &str,
+) -> Result<Value, String> {
+    request(
+        "POST",
+        "/api/autonomy/proposals/decide",
+        Some(json!({
+            "proposal_id": proposal_id,
+            "decision": decision,
+            "decided_by": decided_by,
+        })),
+    )
+}
+
+pub fn autonomy_record_cycle(
+    wake_reason: &str,
+    attended: &str,
+    skipped: &str,
+    focus: &str,
+    phase: &str,
+    action_kind: &str,
+    goal_origin: &str,
+    evidence_fingerprint: &str,
+    state_fingerprint: &str,
+    outcome: &str,
+    useful: i64,
+    repeated_without_evidence: i64,
+    needs_approval: i64,
+    approval_kind: &str,
+    explanation: &str,
+    detail: Option<&str>,
+) -> Result<Value, String> {
+    let mut body = json!({
+        "wake_reason": wake_reason,
+        "attended": attended,
+        "skipped": skipped,
+        "focus": focus,
+        "phase": phase,
+        "action_kind": action_kind,
+        "goal_origin": goal_origin,
+        "evidence_fingerprint": evidence_fingerprint,
+        "state_fingerprint": state_fingerprint,
+        "outcome": outcome,
+        "useful": useful,
+        "repeated_without_evidence": repeated_without_evidence,
+        "needs_approval": needs_approval,
+        "approval_kind": approval_kind,
+        "explanation": explanation,
+    });
+    if let Some(d) = detail {
+        body["detail"] = serde_json::from_str(d).unwrap_or(Value::Null);
+    }
+    request("POST", "/api/autonomy/cycles", Some(body))
+}
+
+pub fn autonomy_list_cycles(limit: Option<i64>) -> Result<Value, String> {
+    let mut path = String::from("/api/autonomy/cycles");
+    if let Some(l) = limit {
+        path.push_str(&format!("?limit={}", l));
+    }
+    request("GET", &path, None)
+}
+
+pub fn autonomy_notify(
+    title: &str,
+    body: &str,
+    dedup_key: Option<&str>,
+    severity: &str,
+) -> Result<Value, String> {
+    let mut b = json!({ "title": title, "body": body, "severity": severity });
+    if let Some(k) = dedup_key {
+        b["dedup_key"] = Value::String(k.to_string());
+    }
+    request("POST", "/api/autonomy/notify", Some(b))
 }

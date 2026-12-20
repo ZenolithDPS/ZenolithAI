@@ -39,10 +39,25 @@ const els = {
   recoveryRestart: document.getElementById("recovery-restart"),
   recoveryRecheck: document.getElementById("recovery-recheck"),
   recoveryNote: document.getElementById("recovery-note"),
+  avatarShell: document.getElementById("avatar-shell"),
+  avatar: document.getElementById("avatar"),
+  avatarLabel: document.getElementById("avatar-label"),
+  avatarStatus: document.getElementById("avatar-status"),
+  avatarMode: document.getElementById("avatar-mode"),
+  compactOrb: document.getElementById("compact-orb"),
+  railNotificationDot: document.getElementById("rail-notification-dot"),
+  notificationsList: document.getElementById("notifications-list"),
+  notificationsEmpty: document.getElementById("notifications-empty"),
+  notificationsRefresh: document.getElementById("notifications-refresh"),
 };
 
 const localTurns = [];
 let lastSystem = null;
+/* Avatar + compact presence state */
+let avatarState = "idle";          // idle | thinking | processing | communicating | working | notification | degraded | offline
+let modelMode = "HIGH";            // HIGH | QUICK
+let compactMode = false;           // compact presence active
+let notificationCount = 0;         // unread notification count
 
 function showError(message) {
   if (!message) {
@@ -75,6 +90,205 @@ function textOr(v, fallback = "—") {
   if (typeof v === "object") return JSON.stringify(v);
   return String(v);
 }
+
+/* ---- Avatar state management ---- */
+
+function avatarStateFor(status) {
+  /* Derive avatar animation state from backend status. */
+  if (!status) return "offline";
+  const mode = (status.mode || "active").toLowerCase();
+  const presence = (status.presence || "home-active").toLowerCase();
+  const heavy = status.heavy_work !== false;
+  const proactive = status.proactive !== false;
+
+  if (presence === "sleeping" || mode === "quiet") return "idle";
+  if (mode === "game-focus") return "degraded";
+  if (!heavy) return "idle";
+  if (proactive) return "processing";
+  return "idle";
+}
+
+function updateAvatar() {
+  const shell = els.avatarShell;
+  const avatar = els.avatar;
+  const statusText = els.avatarStatus;
+  const modeText = els.avatarMode;
+  const indicator = els.avatar.querySelector(".compact-indicator");
+  const orbIndicator = els.compactOrb.querySelector(".compact-indicator");
+
+  if (!shell || !avatar) return;
+
+  // Replace state classes
+  shell.className = `avatar-shell ${avatarState}`;
+  if (compactMode) shell.classList.add("compact");
+
+  // Mode badge
+  shell.classList.remove("high", "quick");
+  shell.classList.add(modelMode.toLowerCase());
+  if (modeText) modeText.textContent = modelMode;
+
+  // Status label
+  if (statusText) statusText.textContent = avatarState;
+
+  // Compact indicator colors
+  const indicatorColors = {
+    idle: "var(--good)",
+    thinking: "var(--purple)",
+    processing: "var(--purple)",
+    communicating: "var(--gold)",
+    working: "var(--gold)",
+    notification: "var(--purple)",
+    degraded: "#d97868",
+    offline: "#64748b",
+  };
+  const color = indicatorColors[avatarState] || "var(--good)";
+  if (indicator) indicator.style.background = color;
+  if (orbIndicator) orbIndicator.style.background = color;
+
+  // Compact orb visibility
+  if (els.compactOrb) {
+    if (compactMode) {
+      els.compactOrb.classList.remove("hidden");
+    } else {
+      els.compactOrb.classList.add("hidden");
+    }
+  }
+
+  // Body compact-presence class
+  document.body.classList.toggle("compact-presence", compactMode);
+
+  // Rail notification dot
+  if (els.railNotificationDot) {
+    if (notificationCount > 0) {
+      els.railNotificationDot.hidden = false;
+    } else {
+      els.railNotificationDot.hidden = true;
+    }
+  }
+}
+
+function setAvatarState(state) {
+  if (avatarState === state) return;
+  avatarState = state;
+  updateAvatar();
+}
+
+function setModelMode(mode) {
+  if (modelMode === mode) return;
+  modelMode = mode;
+  updateAvatar();
+}
+
+function setCompactPresence(compact) {
+  if (compactMode === compact) return;
+  compactMode = compact;
+  updateAvatar();
+}
+
+function toggleCompact() {
+  setCompactPresence(!compactMode);
+}
+
+function notify(title, body) {
+  notificationCount += 1;
+  updateAvatar();
+  invoke("companion_notifications_create", {
+    title,
+    body,
+    kind: "info",
+    severity: "low",
+  }).catch((err) => {
+    console.log("[Zenolith notification] Tauri create failed:", err?.message || String(err));
+  });
+  console.log(`[Zenolith notification] ${title}: ${body}`);
+}
+
+async function clearNotifications() {
+  notificationCount = 0;
+  updateAvatar();
+  try {
+    await invoke("companion_notifications_mark_all_read");
+  } catch (err) {
+    console.log("[Zenolith notification] Tauri mark-all-read failed:", err?.message || String(err));
+  }
+  await renderNotifications();
+}
+
+/* ---- Notifications panel ---- */
+
+function escapeHtml(text) {
+  const div = document.createElement("div");
+  div.textContent = text;
+  return div.innerHTML;
+}
+
+async function renderNotifications() {
+  if (!els.notificationsList || !els.notificationsEmpty) return;
+  try {
+    const result = await invoke("companion_notifications_list");
+    const items = result && Array.isArray(result) ? result : [];
+    els.notificationsList.innerHTML = "";
+    if (items.length === 0) {
+      els.notificationsEmpty.hidden = false;
+      els.notificationsList.hidden = true;
+      return;
+    }
+    els.notificationsEmpty.hidden = true;
+    els.notificationsList.hidden = false;
+    items.forEach((item) => {
+      const el = document.createElement("article");
+      el.className = `notification-item${item.read === 0 ? " unread" : ""}`;
+      const kindBadge = item.kind ? `<span class="badge ${item.kind}">${escapeHtml(item.kind)}</span>` : "";
+      const sevBadge = item.severity ? `<span class="badge ${item.severity}">${escapeHtml(item.severity)}</span>` : "";
+      const meta = [item.source, item.created_at ? new Date(item.created_at).toLocaleString() : ""].filter(Boolean).join(" · ");
+      el.innerHTML = `
+        <div>
+          ${kindBadge}${sevBadge}
+          <h3>${escapeHtml(item.title)}</h3>
+          <p>${escapeHtml(item.body)}</p>
+          <div class="meta">${escapeHtml(meta)}</div>
+        </div>
+        <div class="actions">
+          ${item.read === 0 ? `<button type="button" class="action" data-mark-read="${item.id}">Mark read</button>` : ""}
+          <button type="button" class="action" data-dismiss="${item.id}">Dismiss</button>
+        </div>
+      `;
+      els.notificationsList.appendChild(el);
+    });
+    // Wire action buttons
+    els.notificationsList.querySelectorAll("[data-mark-read]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const id = parseInt(btn.getAttribute("data-mark-read"), 10);
+        await invoke("companion_notifications_mark_read", { notification_id: id });
+        await renderNotifications();
+        await refreshCount();
+      });
+    });
+    els.notificationsList.querySelectorAll("[data-dismiss]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const id = parseInt(btn.getAttribute("data-dismiss"), 10);
+        await invoke("companion_notifications_dismiss", { notification_id: id });
+        await renderNotifications();
+        await refreshCount();
+      });
+    });
+  } catch (err) {
+    console.log("[Zenolith notification] render failed:", err?.message || String(err));
+  }
+}
+
+async function refreshCount() {
+  try {
+    const result = await invoke("companion_notifications_count");
+    const count = result?.count ?? 0;
+    notificationCount = count;
+    updateAvatar();
+  } catch (err) {
+    console.log("[Zenolith notification] count fetch failed:", err?.message || String(err));
+  }
+}
+
+/* ---- End avatar state management ---- */
 
 function badge(kind) {
   const k = (kind && kind.kind) || kind || "unknown";
@@ -271,7 +485,11 @@ document.querySelectorAll(".nav").forEach((btn) => {
     document.querySelectorAll(".nav").forEach((b) => b.classList.remove("active"));
     document.querySelectorAll(".panel").forEach((p) => p.classList.remove("active"));
     btn.classList.add("active");
-    document.getElementById(`panel-${btn.dataset.panel}`).classList.add("active");
+    const panel = document.getElementById(`panel-${btn.dataset.panel}`);
+    panel.classList.add("active");
+    if (btn.dataset.panel === "notifications") {
+      renderNotifications();
+    }
   });
 });
 
@@ -334,6 +552,10 @@ els.refreshSystem.addEventListener("click", () => {
   refreshSystem().catch((err) => showError(err?.message || String(err)));
 });
 
+els.notificationsRefresh.addEventListener("click", () => {
+  renderNotifications().catch((err) => showError(err?.message || String(err)));
+});
+
 let recoveryPoll = null;
 function setRecoveryPolling(on) {
   if (recoveryPoll) {
@@ -391,6 +613,37 @@ async function runRecoveryProbe() {
 }
 
 async function boot() {
+  // Initialize avatar from backend status
+  try {
+    const status = await invoke("companion_status");
+    if (status) {
+      setAvatarState(avatarStateFor(status));
+    }
+    // Default model mode; updated when mode selector is added or via status polling
+    setModelMode("HIGH");
+    updateAvatar();
+  } catch (err) {
+    setAvatarState("offline");
+    updateAvatar();
+  }
+
+  // Fetch unread notification count
+  try {
+    const result = await invoke("companion_notifications_count");
+    const count = result?.count ?? 0;
+    notificationCount = count;
+    updateAvatar();
+  } catch (err) {
+    console.log("[Zenolith notification] count fetch failed:", err?.message || String(err));
+  }
+
+  // Render notification list
+  try {
+    await renderNotifications();
+  } catch (err) {
+    console.log("[Zenolith notification] initial render failed:", err?.message || String(err));
+  }
+
   try {
     await invoke("companion_ensure_services");
   } catch (err) {
@@ -418,6 +671,29 @@ async function boot() {
       },
     });
     showError(err?.message || String(err));
+  }
+
+  // Window minimize / restore → toggle compact presence (visibility-based proxy)
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+      setCompactPresence(true);
+    } else {
+      setCompactPresence(false);
+    }
+    updateAvatar();
+  });
+
+  // Compact orb click restores full UI
+  if (els.compactOrb) {
+    els.compactOrb.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      setCompactPresence(false);
+      try {
+        invoke("companion_show_window");
+      } catch (err) {
+        // Non-fatal
+      }
+    });
   }
 }
 
