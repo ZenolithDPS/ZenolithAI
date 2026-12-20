@@ -1,4 +1,5 @@
-# Zenolith
+# ZenolithAI
+AI-Development
 
 Private, local-first companion. Chat, memory, voice, and the pattern-decision gate run on this PC. SQLite holds what the gate accepts. Nothing in this app calls a cloud model.
 
